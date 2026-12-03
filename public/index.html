@@ -3,92 +3,156 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Thiền Viện Tự Tâm - Quét Lá Đa Online</title>
+  <title>Thiền Viện Tự Tâm — Công Đức & Hái Quẻ Năm Mới</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/socket.io/socket.io.js"></script>
   <style>
-    body { touch-action: manipulation; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; background: #1c0d07; }
+    body { touch-action: manipulation; user-select: none; font-family: 'Segoe UI', Tahoma, sans-serif; background: #170a05; }
     canvas { display: block; border-radius: 12px; }
-    
-    /* Joystick thu nhỏ gọn gàng ở góc dưới bên trái */
-    .joystick-base { width: 90px; height: 90px; background: rgba(0, 0, 0, 0.45); border: 2px solid rgba(253, 224, 71, 0.5); border-radius: 50%; position: absolute; bottom: 15px; left: 15px; touch-action: none; display: none; z-index: 10; }
-    .joystick-thumb { width: 38px; height: 38px; background: rgba(253, 224, 71, 0.9); border-radius: 50%; position: absolute; top: 26px; left: 26px; box-shadow: 0 4px 10px rgba(0,0,0,0.6); }
 
-    /* Khung Chat ở góc dưới bên phải (Bật/Tắt linh hoạt) */
-    #chatWidget { position: absolute; bottom: 15px; right: 15px; width: 300px; z-index: 20; }
-    #chatToggle { width: 50px; height: 50px; background: rgba(0, 0, 0, 0.7); border: 2px solid rgba(253, 224, 71, 0.7); border-radius: 50%; color: #facc15; font-size: 22px; display: flex; align-items: center; justify-content: center; cursor: pointer; float: right; box-shadow: 0 4px 12px rgba(0,0,0,0.5); }
-    #chatPanel { display: none; background: rgba(0, 0, 0, 0.92); border: 2px solid #78350f; border-radius: 16px; overflow: hidden; width: 100%; height: 300px; box-shadow: 0 8px 20px rgba(0,0,0,0.8); }
-    #chatHeader { background: #5a280b; padding: 8px 12px; font-weight: bold; color: #fde047; display: flex; justify-content: space-between; border-bottom: 1px solid #78350f; font-size: 14px; }
-    #chatMessages { padding: 10px; height: 215px; overflow-y: auto; color: #fef3c7; font-size: 13px; line-height: 1.5; }
-    #chatInputBar { padding: 8px; background: #2c1810; display: flex; border-top: 1px solid #78350f; }
-    #chatInput { flex: 1; background: rgba(0,0,0,0.5); border: 1px solid #78350f; border-radius: 8px; color: #fff; padding: 6px 10px; font-size: 13px; outline: none; }
+    /* Joystick nhỏ gọn góc dưới bên trái */
+    .joystick-base { width: 90px; height: 90px; background: rgba(0, 0, 0, 0.5); border: 2px solid rgba(253, 224, 71, 0.55); border-radius: 50%; position: absolute; bottom: 14px; left: 14px; touch-action: none; display: none; z-index: 15; }
+    .joystick-thumb { width: 38px; height: 38px; background: rgba(253, 224, 71, 0.92); border-radius: 50%; position: absolute; top: 26px; left: 26px; box-shadow: 0 4px 10px rgba(0,0,0,0.65); }
+
+    /* Khung Chat góc dưới bên phải */
+    #chatWidget { position: absolute; bottom: 14px; right: 14px; width: 300px; z-index: 20; }
+    #chatToggle { width: 48px; height: 48px; background: rgba(0, 0, 0, 0.75); border: 2px solid rgba(253, 224, 71, 0.75); border-radius: 50%; color: #facc15; font-size: 20px; display: flex; align-items: center; justify-content: center; cursor: pointer; float: right; box-shadow: 0 4px 12px rgba(0,0,0,0.55); }
+    #chatPanel { display: none; background: rgba(15, 7, 3, 0.94); border: 2px solid #92400e; border-radius: 14px; overflow: hidden; width: 100%; height: 295px; box-shadow: 0 8px 22px rgba(0,0,0,0.85); }
+    #chatHeader { background: #5a280b; padding: 8px 12px; font-weight: bold; color: #fde047; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #92400e; font-size: 13px; }
+    #chatMessages { padding: 8px 10px; height: 210px; overflow-y: auto; color: #fef3c7; font-size: 12.5px; line-height: 1.45; }
+    #chatInputBar { padding: 7px; background: #26130b; border-top: 1px solid #92400e; }
+    #chatInput { width: 100%; background: rgba(0,0,0,0.55); border: 1px solid #92400e; border-radius: 8px; color: #fff; padding: 6px 10px; font-size: 12.5px; outline: none; }
     #chatInput:focus { border-color: #facc15; }
-    .chat-msg-user { color: #f97316; font-weight: bold; margin-right: 5px; }
-
-    /* Nút bật/tắt nhạc thiền */
-    .music-btn { background: rgba(0, 0, 0, 0.6); border: 2px solid rgba(253, 224, 71, 0.6); color: #facc15; padding: 4px 10px; border-radius: 20px; font-size: 12px; cursor: pointer; display: flex; align-items: center; gap: 5px; transition: 0.2s; }
-    .music-btn:hover { background: rgba(120, 53, 15, 0.8); }
   </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-2 text-amber-100">
 
-  <!-- Đã trỏ thẳng vào file zen.mp3 trong thư mục public của dự án -->
   <audio id="zenAudio" loop preload="auto">
-    <source src="zen.mp3" type="audio/mpeg">
+    <source id="zenAudioSource" src="zen.mp3" type="audio/mpeg">
   </audio>
 
-  <!-- Modal Đăng Nhập -->
-  <div id="joinModal" class="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center z-50 p-4">
+  <!-- Modal Đăng Nhập bằng Tài Khoản SQL (Unique) -->
+  <div id="loginModal" class="fixed inset-0 bg-black/85 backdrop-blur-md flex items-center justify-center z-50 p-4">
     <div class="bg-gradient-to-b from-amber-900 via-amber-950 to-black border-4 border-amber-600 rounded-3xl p-6 max-w-md w-full shadow-2xl text-center">
-      <h1 class="text-3xl font-black text-yellow-300 mb-1 tracking-wide">🛕 Thiền Viện Tự Tâm</h1>
-      <p class="text-amber-200 text-sm mb-6">Trò chơi quét lá tích phước online</p>
-      
+      <h1 class="text-3xl font-black text-yellow-300 mb-1">🛕 Thiền Viện Tự Tâm</h1>
+      <p class="text-amber-200 text-xs mb-5">Đăng nhập bằng tài khoản duy nhất đã tạo trên cơ sở dữ liệu SQL</p>
+
+      <div id="loginErrorBox" class="hidden mb-4 bg-red-950/90 border border-red-500 text-red-200 text-xs rounded-xl p-3 text-left"></div>
+
       <div class="space-y-4 text-left">
         <div>
-          <label class="block text-xs uppercase tracking-wider font-bold text-yellow-400 mb-1">Pháp Danh:</label>
-          <input type="text" id="playerName" value="Chú Tiểu Tánh Không" class="w-full bg-amber-950/80 border-2 border-amber-600 rounded-xl px-4 py-2.5 text-amber-100 focus:outline-none focus:border-yellow-400 font-semibold">
+          <label class="block text-xs uppercase tracking-wider font-bold text-yellow-400 mb-1">Tên Tài Khoản (SQL Unique):</label>
+          <input type="text" id="loginUsername" placeholder="Ví dụ: minh_triet" class="w-full bg-amber-950/80 border-2 border-amber-600 rounded-xl px-4 py-2.5 text-amber-100 focus:outline-none focus:border-yellow-400 font-semibold">
         </div>
-
-        <button onclick="startGame()" class="w-full bg-gradient-to-r from-yellow-500 via-amber-500 to-yellow-600 hover:from-yellow-400 text-amber-950 font-black text-lg py-3 rounded-xl shadow-lg transform active:scale-95 transition">
+        <button onclick="submitLogin()" class="w-full bg-gradient-to-r from-yellow-500 via-amber-500 to-yellow-600 hover:from-yellow-400 text-amber-950 font-black text-base py-3 rounded-xl shadow-lg transform active:scale-95 transition">
           BƯỚC VÀO CỬA THIỀN ⛩️
         </button>
       </div>
     </div>
   </div>
 
-  <!-- Giao Diện Màn Hình Game -->
-  <div class="relative w-full max-w-5xl bg-amber-950 rounded-2xl overflow-hidden border-4 border-amber-600 shadow-2xl">
-    <div class="bg-black/75 px-4 py-2.5 flex items-center justify-between text-sm font-bold border-b border-amber-700/80">
-      <div class="flex items-center space-x-6">
-        <span class="text-yellow-400 text-base">✨ Phước Đức: <span id="uiMerit">0</span></span>
-        <span class="text-amber-200">🧹 Đã Quét: <span id="uiSweeps">0</span> lá</span>
+  <!-- Thanh Thông Báo Sự Kiện Toàn Thiền Viện -->
+  <div id="systemNoticeBar" class="hidden w-full max-w-6xl mb-2 bg-amber-900/90 border border-yellow-400/70 text-yellow-200 text-xs font-semibold px-4 py-2 rounded-xl text-center shadow"></div>
+
+  <!-- Khung Chính: Game Canvas + Bảng Xếp Hạng Công Đức -->
+  <div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-4 gap-3">
+    <!-- Khu vực Canvas Game (3 cột) -->
+    <div class="lg:col-span-3 relative bg-amber-950 rounded-2xl overflow-hidden border-4 border-amber-600 shadow-2xl">
+      <div class="bg-black/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-bold border-b border-amber-700/80">
+        <div class="flex flex-wrap items-center gap-3">
+          <span id="uiRankBadge" class="bg-amber-800/90 text-yellow-300 px-2.5 py-0.5 rounded-full border border-yellow-500/50">👶 Chú Tiểu</span>
+          <span class="text-yellow-400">✨ Công Đức: <span id="uiMerit">0</span></span>
+          <span class="text-amber-200">🧹 Quét: <span id="uiSweeps">0</span></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="drawFortuneBtn" onclick="requestDrawFortune()" class="bg-emerald-700 hover:bg-emerald-600 text-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🎋 Hái Quẻ (E)
+          </button>
+          <button id="abbotPanelBtn" onclick="toggleAbbotModal()" class="hidden bg-yellow-500 hover:bg-yellow-400 text-amber-950 px-2.5 py-1 rounded-full text-xs font-black transition">
+            👑 Quyền Trụ Trì
+          </button>
+          <button id="musicToggleBtn" onclick="toggleMusic()" class="bg-black/60 hover:bg-amber-900/80 border border-yellow-400/60 text-yellow-300 px-2.5 py-1 rounded-full text-xs">
+            🔇 Nhạc
+          </button>
+        </div>
       </div>
-      <div>
-        <button id="musicToggleBtn" onclick="toggleMusic()" class="music-btn">
-          🔇 <span id="musicText">Bật Nhạc Thiền</span>
-        </button>
+
+      <canvas id="gameCanvas" width="1200" height="700" class="w-full h-auto"></canvas>
+
+      <!-- Joystick Mobile -->
+      <div id="joystickBase" class="joystick-base">
+        <div id="joystickThumb" class="joystick-thumb"></div>
+      </div>
+
+      <!-- Khung Chat -->
+      <div id="chatWidget">
+        <div id="chatToggle" onclick="toggleChat()">💬</div>
+        <div id="chatPanel">
+          <div id="chatHeader">
+            <span>💬 Đàm Đạo Thiền Viện</span>
+            <span onclick="toggleChat()" class="cursor-pointer text-yellow-100 text-base hover:text-red-400">✖</span>
+          </div>
+          <div id="chatMessages"></div>
+          <div id="chatInputBar">
+            <input type="text" id="chatInput" placeholder="Nhập lời đàm đạo..." onkeydown="if(event.key==='Enter') sendChatMessage()">
+          </div>
+        </div>
       </div>
     </div>
 
-    <canvas id="gameCanvas" width="1200" height="700" class="w-full h-auto"></canvas>
-    
-    <!-- Joystick điều khiển di động (Góc dưới bên trái) -->
-    <div id="joystickBase" class="joystick-base">
-      <div id="joystickThumb" class="joystick-thumb"></div>
+    <!-- Bảng Xếp Hạng Công Đức (1 cột) -->
+    <div class="bg-gradient-to-b from-amber-950 to-black border-4 border-amber-700/90 rounded-2xl p-3.5 shadow-2xl flex flex-col">
+      <div class="border-b border-amber-700 pb-2 mb-2.5">
+        <h2 class="text-base font-black text-yellow-300 flex items-center justify-between">
+          <span>🏆 Bảng Công Đức</span>
+          <span class="text-[11px] font-normal text-amber-300">Trụ Trì: ≥500</span>
+        </h2>
+        <p class="text-[11px] text-amber-300/80 mt-0.5">Người đứng đầu cao nhất giữ ngôi Trụ Trì duy nhất.</p>
+      </div>
+      <div id="leaderboardList" class="space-y-2 overflow-y-auto max-h-[560px] pr-1 text-xs"></div>
     </div>
+  </div>
 
-    <!-- Khung Chat Toàn Tự (Góc dưới bên phải) -->
-    <div id="chatWidget">
-      <div id="chatToggle" onclick="toggleChat()">💬</div>
-      <div id="chatPanel">
-        <div id="chatHeader">
-          <span>💬 Thảo Luận Thiền Viện</span>
-          <span onclick="toggleChat()" class="cursor-pointer text-yellow-100 text-lg hover:text-red-400">✖</span>
+  <!-- Modal Bảng Điều Khiển Của Sư Trụ Trì Duy Nhất -->
+  <div id="abbotModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-amber-950 border-4 border-yellow-400 rounded-2xl p-5 max-w-md w-full shadow-2xl space-y-4">
+      <div class="flex items-center justify-between border-b border-amber-700 pb-2">
+        <h3 class="text-lg font-black text-yellow-300">👑 Pháp Lệnh Sư Trụ Trì</h3>
+        <button onclick="toggleAbbotModal()" class="text-amber-300 hover:text-white font-bold">✖</button>
+      </div>
+
+      <!-- Chọn bài nhạc thiền toàn thiền viện -->
+      <div class="space-y-1.5">
+        <label class="block text-xs font-bold text-yellow-400">1. Chọn Bài Nhạc Thiền Toàn Server:</label>
+        <div class="flex gap-2">
+          <select id="abbotTrackSelect" class="flex-1 bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none"></select>
+          <button onclick="abbotApplyTrack()" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black px-3 py-2 rounded-xl text-xs">Phát Nhạc</button>
         </div>
-        <div id="chatMessages"></div>
-        <div id="chatInputBar">
-          <input type="text" id="chatInput" placeholder="Nhập tin nhắn..." onkeydown="if(event.key==='Enter') sendChatMessage()">
+        <input type="text" id="abbotCustomTrack" placeholder="Hoặc nhập tên/URL file .mp3 khác..." class="w-full bg-black/50 border border-amber-700 rounded-xl px-3 py-1.5 text-xs text-amber-100 outline-none mt-1">
+      </div>
+
+      <!-- Đặt biệt danh cho người chơi khác -->
+      <div class="space-y-1.5 border-t border-amber-800 pt-3">
+        <label class="block text-xs font-bold text-yellow-400">2. Đặt Biệt Danh Cho Phật Tử / Chú Tiểu:</label>
+        <select id="abbotTargetUser" class="w-full bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none"></select>
+        <div class="flex gap-2 mt-1.5">
+          <input type="text" id="abbotNicknameInput" placeholder="Nhập biệt danh mới (để trống để xóa)..." class="flex-1 bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none">
+          <button onclick="abbotApplyNickname()" class="bg-amber-500 hover:bg-amber-400 text-amber-950 font-black px-3 py-2 rounded-xl text-xs">Gán Danh</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Hiển Thị Quẻ Gieo Năm Mới -->
+  <div id="fortuneModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
+      <div class="text-xs uppercase tracking-widest text-yellow-400 font-bold">🎋 Quẻ Gieo Năm Mới <span id="fortuneYear"></span></div>
+      <h3 id="fortuneTitle" class="text-2xl font-black text-yellow-300"></h3>
+      <p id="fortunePoem" class="italic text-amber-100 whitespace-pre-line text-sm bg-black/40 p-3 rounded-xl border border-amber-700/60"></p>
+      <p id="fortuneBlessing" class="text-xs text-emerald-200 font-medium"></p>
+      <div id="fortuneBonus" class="inline-block bg-yellow-500/20 border border-yellow-400 text-yellow-300 text-xs font-bold px-3 py-1 rounded-full"></div>
+      <div class="pt-2">
+        <button onclick="closeFortuneModal()" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black px-6 py-2 rounded-xl text-sm">Đảnh Lễ Tạ Ơn</button>
       </div>
     </div>
   </div>
@@ -102,59 +166,257 @@
     bgImage.src = 'bg.png';
 
     let myId = null;
+    let myUsername = '';
     let players = {};
     let myLeaves = [];
+    let leaderboard = [];
+    let abbotUsername = null;
+    let fortuneTree = { x: 930, y: 390, radius: 75 };
     let chatPanelVisible = false;
     let isMusicPlaying = false;
 
     const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false };
     let joystickDir = { x: 0, y: 0 };
 
+    function submitLogin() {
+      const input = document.getElementById('loginUsername');
+      const username = (input.value || '').trim();
+      document.getElementById('loginErrorBox').classList.add('hidden');
+      socket.emit('loginUser', { username });
+    }
+
+    document.getElementById('loginUsername').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submitLogin();
+    });
+
+    socket.on('loginError', (msg) => {
+      const errBox = document.getElementById('loginErrorBox');
+      errBox.textContent = msg;
+      errBox.classList.remove('hidden');
+    });
+
+    socket.on('loginSuccess', (data) => {
+      myId = data.playerId;
+      players = data.players || {};
+      leaderboard = data.leaderboard || [];
+      abbotUsername = data.abbotUsername;
+      fortuneTree = data.fortuneTree || fortuneTree;
+
+      const me = players[myId];
+      if (me) {
+        myUsername = me.username;
+        myLeaves = me.leaves || [];
+        updateTopHud(me);
+      }
+
+      document.getElementById('loginModal').classList.add('hidden');
+
+      // Nạp bài nhạc hiện tại do server/Trụ Trì quy định
+      if (data.currentTrack) {
+        setAudioTrack(data.currentTrack, false);
+      }
+
+      populateTrackOptions(data.availableTracks || [], data.currentTrack);
+      renderLeaderboard(leaderboard);
+      refreshAbbotButtonAndUsers();
+
+      const chatBox = document.getElementById('chatMessages');
+      chatBox.innerHTML = '';
+      (data.chatMessages || []).forEach(appendChatMsg);
+
+      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
+        setupJoystick();
+      }
+    });
+
+    function setAudioTrack(trackSrc, autoPlayIfActive = true) {
+      const audio = document.getElementById('zenAudio');
+      const source = document.getElementById('zenAudioSource');
+      if (source.getAttribute('src') !== trackSrc) {
+        source.setAttribute('src', trackSrc);
+        audio.load();
+      }
+      if (autoPlayIfActive && isMusicPlaying) {
+        audio.play().catch(() => {});
+      }
+    }
+
     function toggleMusic() {
       const audio = document.getElementById('zenAudio');
       const btn = document.getElementById('musicToggleBtn');
-
       if (isMusicPlaying) {
         audio.pause();
         isMusicPlaying = false;
-        btn.innerHTML = '🔇 <span id="musicText">Bật Nhạc Thiền</span>';
+        btn.innerHTML = '🔇 Nhạc';
       } else {
         audio.play().then(() => {
           isMusicPlaying = true;
-          btn.innerHTML = '🎵 <span id="musicText">Tắt Nhạc Thiền</span>';
-        }).catch(err => {
-          console.log("Trình duyệt chặn autoplay audio:", err);
-          alert("Trình duyệt đang chặn âm thanh. Vui lòng bấm lại!");
+          btn.innerHTML = '🎵 Đang Phát';
+        }).catch(() => {
+          alert('Trình duyệt yêu cầu tương tác để phát nhạc.');
         });
       }
     }
 
-    function startGame() {
-      const nameInput = document.getElementById('playerName');
-      const name = nameInput ? nameInput.value.trim() : 'Chú Tiểu';
-      
-      const modal = document.getElementById('joinModal');
-      if (modal) modal.classList.add('hidden');
-
-      const audio = document.getElementById('zenAudio');
-      audio.play().then(() => {
-        isMusicPlaying = true;
-        const btn = document.getElementById('musicToggleBtn');
-        if(btn) btn.innerHTML = '🎵 <span id="musicText">Tắt Nhạc Thiền</span>';
-      }).catch(e => {
-        console.log("Autoplay bị chặn, người dùng có thể bật thủ công qua nút loa.");
-      });
-
-      socket.emit('joinGame', { name: name });
-      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) setupJoystick();
+    function updateTopHud(me) {
+      document.getElementById('uiRankBadge').textContent = me.title;
+      document.getElementById('uiMerit').textContent = me.merit;
+      document.getElementById('uiSweeps').textContent = me.sweeps;
     }
+
+    function renderLeaderboard(list) {
+      leaderboard = list || [];
+      const container = document.getElementById('leaderboardList');
+      if (!leaderboard.length) {
+        container.innerHTML = '<div class="text-amber-400/70 italic">Chưa có dữ liệu công đức.</div>';
+        return;
+      }
+
+      container.innerHTML = leaderboard.map((item) => {
+        const isMe = myUsername && item.username.toLowerCase() === myUsername.toLowerCase();
+        const borderClass = item.isAbbot
+          ? 'border-yellow-400 bg-yellow-950/50'
+          : (isMe ? 'border-amber-400 bg-amber-900/40' : 'border-amber-800/70 bg-black/40');
+
+        return `
+          <div class="p-2 rounded-xl border ${borderClass} flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-bold text-amber-100 truncate">
+                #${item.position} ${item.isAbbot ? '👑' : ''} ${item.displayName}
+              </div>
+              <div class="text-[11px] ${item.isAbbot ? 'text-yellow-300 font-bold' : 'text-amber-300/80'}">${item.title}</div>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="font-black text-yellow-400">${item.merit}</div>
+              <div class="text-[10px] text-amber-300/70">công đức</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function refreshAbbotButtonAndUsers() {
+      const me = myId && players[myId];
+      const amIAbbot = Boolean(me && me.isAbbot);
+      document.getElementById('abbotPanelBtn').classList.toggle('hidden', !amIAbbot);
+      if (!amIAbbot) {
+        document.getElementById('abbotModal').classList.add('hidden');
+      }
+
+      const select = document.getElementById('abbotTargetUser');
+      const currentVal = select.value;
+      const targets = Object.values(players).filter((p) => p.username !== myUsername);
+      select.innerHTML = targets.length
+        ? targets.map((t) => `<option value="${t.username}">${t.displayName} (${t.title})</option>`).join('')
+        : '<option value="">-- Không có người chơi khác online --</option>';
+      if (currentVal && targets.some((t) => t.username === currentVal)) {
+        select.value = currentVal;
+      }
+    }
+
+    function populateTrackOptions(tracks, activeTrack) {
+      const sel = document.getElementById('abbotTrackSelect');
+      sel.innerHTML = tracks.map((t) => `<option value="${t.value}" ${t.value === activeTrack ? 'selected' : ''}>${t.label}</option>`).join('');
+    }
+
+    function toggleAbbotModal() {
+      const modal = document.getElementById('abbotModal');
+      modal.classList.toggle('hidden');
+      refreshAbbotButtonAndUsers();
+    }
+
+    function abbotApplyTrack() {
+      const custom = document.getElementById('abbotCustomTrack').value.trim();
+      const selected = document.getElementById('abbotTrackSelect').value;
+      const track = custom || selected;
+      if (track) {
+        socket.emit('abbotChangeTrack', track);
+      }
+    }
+
+    function abbotApplyNickname() {
+      const targetUsername = document.getElementById('abbotTargetUser').value;
+      const nickname = document.getElementById('abbotNicknameInput').value;
+      socket.emit('abbotSetNickname', { targetUsername, nickname });
+      document.getElementById('abbotNicknameInput').value = '';
+    }
+
+    function requestDrawFortune() {
+      socket.emit('drawNewYearFortune');
+    }
+
+    function closeFortuneModal() {
+      document.getElementById('fortuneModal').classList.add('hidden');
+    }
+
+    socket.on('fortuneResult', (data) => {
+      document.getElementById('fortuneYear').textContent = data.year;
+      document.getElementById('fortuneTitle').textContent = data.fortune.title;
+      document.getElementById('fortunePoem').textContent = data.fortune.poem;
+      document.getElementById('fortuneBlessing').textContent = data.fortune.blessing;
+      document.getElementById('fortuneBonus').textContent = `✨ Nhận thêm +${data.fortune.bonusMerit} Công Đức (Tổng: ${data.newMerit})`;
+      document.getElementById('fortuneModal').classList.remove('hidden');
+    });
+
+    socket.on('fortuneError', (msg) => alert(msg));
+    socket.on('abbotError', (msg) => alert(msg));
+
+    socket.on('trackChanged', (info) => {
+      setAudioTrack(info.track, true);
+      populateTrackOptions(
+        Array.from(document.getElementById('abbotTrackSelect').options).map((o) => ({ label: o.text, value: o.value })),
+        info.track
+      );
+    });
+
+    socket.on('systemNotice', (text) => {
+      const bar = document.getElementById('systemNoticeBar');
+      bar.textContent = text;
+      bar.classList.remove('hidden');
+    });
+
+    socket.on('myLeavesUpdate', (leaves) => {
+      myLeaves = leaves || [];
+    });
+
+    socket.on('worldSync', (data) => {
+      abbotUsername = data.abbotUsername;
+      players = data.players || {};
+      renderLeaderboard(data.leaderboard || []);
+      if (myId && players[myId]) {
+        updateTopHud(players[myId]);
+      }
+      refreshAbbotButtonAndUsers();
+    });
+
+    socket.on('leaderboardUpdate', (list) => {
+      renderLeaderboard(list);
+    });
+
+    socket.on('playerJoined', (p) => {
+      players[p.id] = p;
+      refreshAbbotButtonAndUsers();
+    });
+
+    socket.on('playerMoved', (m) => {
+      if (players[m.id]) {
+        players[m.id].x = m.x;
+        players[m.id].y = m.y;
+        players[m.id].facing = m.facing;
+      }
+    });
+
+    socket.on('playerLeft', (id) => {
+      delete players[id];
+      refreshAbbotButtonAndUsers();
+    });
 
     function toggleChat() {
       chatPanelVisible = !chatPanelVisible;
       document.getElementById('chatPanel').style.display = chatPanelVisible ? 'block' : 'none';
       document.getElementById('chatToggle').style.display = chatPanelVisible ? 'none' : 'flex';
       if (chatPanelVisible) {
-        setTimeout(() => document.getElementById('chatInput').focus(), 100);
+        setTimeout(() => document.getElementById('chatInput').focus(), 80);
       }
     }
 
@@ -166,69 +428,39 @@
       }
     }
 
-    socket.on('initGameState', (data) => {
-      myId = data.playerId;
-      players = data.players;
-      if (players[myId]) {
-        myLeaves = players[myId].leaves || [];
-        document.getElementById('uiMerit').innerText = players[myId].merit;
-        document.getElementById('uiSweeps').innerText = players[myId].sweeps;
-      }
-      const messagesContainer = document.getElementById('chatMessages');
-      messagesContainer.innerHTML = '';
-      if (data.chatMessages) data.chatMessages.forEach(addChatMessageToUI);
-    });
+    socket.on('newChatMessage', appendChatMsg);
 
-    socket.on('playerJoined', (p) => { players[p.id] = p; });
-    socket.on('playerMoved', (data) => {
-      if (players[data.id]) {
-        players[data.id].x = data.x;
-        players[data.id].y = data.y;
-        players[data.id].facing = data.facing;
-      }
-    });
-    socket.on('playerLeft', (id) => { delete players[id]; });
-
-    socket.on('updatePlayerScore', (data) => {
-      if (players[data.playerId]) {
-        players[data.playerId].merit = data.merit;
-        players[data.playerId].sweeps = data.sweeps;
-        players[data.playerId].title = data.title;
-        players[data.playerId].outfit = data.outfit;
-        players[data.playerId].leaves = data.leaves;
-        if (data.playerId === myId) {
-          myLeaves = data.leaves;
-          document.getElementById('uiMerit').innerText = data.merit;
-          document.getElementById('uiSweeps').innerText = data.sweeps;
-        }
-      }
-    });
-
-    socket.on('newChatMessage', addChatMessageToUI);
-
-    function addChatMessageToUI(chatMsg) {
-      const messagesContainer = document.getElementById('chatMessages');
-      const msgDiv = document.createElement('div');
-      msgDiv.className = 'mb-2';
-      msgDiv.innerHTML = `<span class="chat-msg-user">${chatMsg.name}:</span> ${chatMsg.msg}`;
-      messagesContainer.appendChild(msgDiv);
-      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    function appendChatMsg(msg) {
+      const box = document.getElementById('chatMessages');
+      const row = document.createElement('div');
+      row.className = 'mb-1.5';
+      row.innerHTML = `<span class="text-yellow-400 font-bold">${msg.rankLabel} ${msg.displayName}:</span> <span>${escapeHtml(msg.message)}</span>`;
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
     }
 
-    window.addEventListener('keydown', e => { 
-      if (chatPanelVisible && document.activeElement === document.getElementById('chatInput')) return;
-      if (keys.hasOwnProperty(e.key)) keys[e.key] = true; 
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'e' || e.key === 'E') {
+        if (myId) requestDrawFortune();
+      }
+      if (keys.hasOwnProperty(e.key)) keys[e.key] = true;
     });
-    window.addEventListener('keyup', e => { 
+
+    window.addEventListener('keyup', (e) => {
       if (keys.hasOwnProperty(e.key)) keys[e.key] = false;
     });
 
     function update() {
       if (!myId || !players[myId]) return;
-      if (chatPanelVisible && document.activeElement === document.getElementById('chatInput')) return;
+      if (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
 
       const me = players[myId];
-      let speed = 5;
+      const speed = 5;
       let dx = 0, dy = 0;
 
       if (keys.w || keys.ArrowUp) dy -= 1;
@@ -243,17 +475,67 @@
 
       if (dx !== 0 || dy !== 0) {
         const len = Math.hypot(dx, dy);
-        me.x = Math.max(160, Math.min(1040, me.x + (dx / len) * speed));
+        me.x = Math.max(150, Math.min(1050, me.x + (dx / len) * speed));
         me.y = Math.max(340, Math.min(640, me.y + (dy / len) * speed));
 
-        socket.emit('playerMove', { x: me.x, y: me.y, facing: dx < 0 ? 'left' : (dx > 0 ? 'right' : me.facing) });
+        socket.emit('playerMove', {
+          x: me.x,
+          y: me.y,
+          facing: dx < 0 ? 'left' : (dx > 0 ? 'right' : me.facing)
+        });
 
-        myLeaves.forEach(leaf => {
+        myLeaves.forEach((leaf) => {
           if (Math.hypot(me.x - leaf.x, me.y - leaf.y) < 40) {
             socket.emit('sweepLeaf', leaf.id);
           }
         });
       }
+    }
+
+    function renderFortuneTree() {
+      ctx.save();
+      ctx.translate(fortuneTree.x, fortuneTree.y);
+
+      // Vòng sáng khu vực hái quẻ
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
+      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 18, fortuneTree.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Thân cây
+      ctx.fillStyle = '#5c2d16';
+      ctx.fillRect(-10, -25, 20, 45);
+
+      // Tán cây vector
+      ctx.fillStyle = '#15803d';
+      ctx.beginPath();
+      ctx.arc(0, -45, 42, 0, Math.PI * 2);
+      ctx.arc(-28, -32, 28, 0, Math.PI * 2);
+      ctx.arc(28, -32, 28, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Thẻ quẻ đỏ treo trên cành
+      const tags = [
+        { tx: -18, ty: -42, col: '#dc2626' },
+        { tx: 14, ty: -48, col: '#eab308' },
+        { tx: 2, ty: -28, col: '#dc2626' }
+      ];
+      tags.forEach((t) => {
+        ctx.fillStyle = t.col;
+        ctx.fillRect(t.tx - 4, t.ty, 8, 14);
+      });
+
+      // Nhãn Cây Quẻ
+      ctx.fillStyle = '#fde047';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = '#000';
+      ctx.shadowBlur = 5;
+      ctx.fillText('🎋 Cây Hái Quẻ Năm Mới', 0, -98);
+      ctx.restore();
     }
 
     function render() {
@@ -262,11 +544,15 @@
       if (bgImage.complete && bgImage.naturalWidth !== 0) {
         ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
       } else {
-        ctx.fillStyle = '#431407';
+        ctx.fillStyle = '#3b1408';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
 
-      myLeaves.forEach(leaf => {
+      // 1. Vẽ Cây Hái Quẻ Năm Mới ở sân dưới
+      renderFortuneTree();
+
+      // 2. Vẽ lá rơi nửa dưới sân
+      myLeaves.forEach((leaf) => {
         ctx.save();
         ctx.translate(leaf.x, leaf.y);
         ctx.rotate(leaf.rotation);
@@ -279,41 +565,77 @@
         ctx.restore();
       });
 
-      Object.values(players).forEach(p => {
+      // 3. Vẽ nhân vật theo cấp bậc
+      Object.values(players).forEach((p) => {
         ctx.save();
         ctx.translate(p.x, p.y);
 
-        if (p.outfit === 'saffron') {
-          // --- SƯ THẦY ---
-          ctx.fillStyle = '#b45309'; 
-          ctx.beginPath(); ctx.arc(0, 12, 19, 0, Math.PI * 2); ctx.fill();
+        if (p.outfit === 'abbot') {
+          // --- SƯ TRỤ TRÌ DUY NHẤT (Áo Cà Sa đỏ thẫm viền vàng + Vòng hào quang) ---
+          ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, -10, 23, 0, Math.PI * 2);
+          ctx.stroke();
 
-          ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, -10, 16, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = 'rgba(244, 63, 94, 0.4)'; ctx.beginPath(); ctx.arc(-6, -6, 3, 0, Math.PI * 2); ctx.arc(6, -6, 3, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#991b1b';
+          ctx.beginPath();
+          ctx.arc(0, 12, 20, 0, Math.PI * 2);
+          ctx.fill();
 
-          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 4; ctx.beginPath();
-          ctx.moveTo(p.facing === 'left' ? -25 : 25, -20); ctx.lineTo(p.facing === 'left' ? -25 : 25, 40); ctx.stroke();
-          ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(p.facing === 'left' ? -25 : 25, -25, 10, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(0, -10, 16, 0, Math.PI * 2);
+          ctx.fill();
 
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(p.facing === 'left' ? -26 : 26, -24);
+          ctx.lineTo(p.facing === 'left' ? -26 : 26, 40);
+          ctx.stroke();
+        } else if (p.outfit === 'saffron') {
+          // --- SƯ THẦY (Áo vàng nghệ) ---
+          ctx.fillStyle = '#b45309';
+          ctx.beginPath();
+          ctx.arc(0, 12, 18, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(0, -10, 15.5, 0, Math.PI * 2);
+          ctx.fill();
         } else {
-          // --- CHÚ TIỂU ---
-          ctx.fillStyle = '#78350f'; 
-          ctx.beginPath(); ctx.arc(0, 10, 16, 0, Math.PI * 2); ctx.fill();
+          // --- CHÚ TIỂU (Áo nâu) ---
+          ctx.fillStyle = '#78350f';
+          ctx.beginPath();
+          ctx.arc(0, 10, 16, 0, Math.PI * 2);
+          ctx.fill();
 
-          ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, -10, 15, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = 'rgba(244, 63, 94, 0.55)'; ctx.beginPath(); ctx.arc(-6, -6, 3.5, 0, Math.PI * 2); ctx.arc(6, -6, 3.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(0, -10, 15, 0, Math.PI * 2);
+          ctx.fill();
 
-          ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.arc(p.facing === 'left' ? 11 : -11, -7, 12, 0, Math.PI * 2); ctx.fill();
-          ctx.strokeStyle = '#92400e'; ctx.lineWidth = 4; ctx.beginPath();
-          ctx.moveTo(0, 3); ctx.lineTo(p.facing === 'left' ? -28 : 28, 16); ctx.stroke();
+          ctx.strokeStyle = '#92400e';
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.moveTo(0, 3);
+          ctx.lineTo(p.facing === 'left' ? -26 : 26, 16);
+          ctx.stroke();
         }
 
-        ctx.fillStyle = '#ffffff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center';
-        ctx.shadowColor = '#000000'; ctx.shadowBlur = 5;
-        ctx.fillText(`${p.name}`, 0, -55);
-        ctx.fillStyle = p.outfit === 'saffron' ? '#fde047' : '#fbbf24';
-        ctx.fillText(`${p.title || '👶 Chú Tiểu'}`, 0, -40);
-        ctx.shadowBlur = 0;
+        // Tên, biệt danh & cấp bậc
+        ctx.textAlign = 'center';
+        ctx.shadowColor = '#000';
+        ctx.shadowBlur = 5;
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.fillText(p.displayName || p.username, 0, -56);
+
+        ctx.fillStyle = p.isAbbot ? '#fde047' : '#fbbf24';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(`${p.title} • ${p.merit}đ`, 0, -41);
         ctx.restore();
       });
     }
@@ -322,26 +644,38 @@
       const base = document.getElementById('joystickBase');
       const thumb = document.getElementById('joystickThumb');
       base.style.display = 'block';
-      let active = false, startX, startY;
+      let active = false, startX = 0, startY = 0;
 
-      base.addEventListener('touchstart', e => {
-        active = true; startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+      base.addEventListener('touchstart', (e) => {
+        active = true;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
       });
-      window.addEventListener('touchmove', e => {
+      window.addEventListener('touchmove', (e) => {
         if (!active) return;
         const touch = e.touches[0];
         const dx = touch.clientX - startX;
         const dy = touch.clientY - startY;
-        const dist = Math.hypot(dx, dy), maxDist = 30, angle = Math.atan2(dy, dx);
+        const dist = Math.hypot(dx, dy);
+        const maxDist = 30;
+        const angle = Math.atan2(dy, dx);
         const moveDist = Math.min(dist, maxDist);
         thumb.style.transform = `translate(${Math.cos(angle) * moveDist}px, ${Math.sin(angle) * moveDist}px)`;
         joystickDir = { x: Math.cos(angle), y: Math.sin(angle) };
       });
-      const endTouch = () => { active = false; thumb.style.transform = 'translate(0px, 0px)'; joystickDir = { x: 0, y: 0 }; };
+      const endTouch = () => {
+        active = false;
+        thumb.style.transform = 'translate(0px, 0px)';
+        joystickDir = { x: 0, y: 0 };
+      };
       window.addEventListener('touchend', endTouch);
     }
 
-    function gameLoop() { update(); render(); requestAnimationFrame(gameLoop); }
+    function gameLoop() {
+      update();
+      render();
+      requestAnimationFrame(gameLoop);
+    }
     gameLoop();
   </script>
 </body>

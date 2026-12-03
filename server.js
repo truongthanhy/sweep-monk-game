@@ -4,7 +4,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
 const fs = require('fs');
-const { Pool } = require('pg');
+const { createClient } = require('@supabase/supabase-js');
 
 const app = express();
 const server = http.createServer(app);
@@ -12,14 +12,16 @@ const io = new Server(server, { cors: { origin: '*' } });
 
 app.use(express.static(path.join(__dirname, 'public')));
 
-if (!process.env.DATABASE_URL) {
-  console.error('❌ Thiếu biến môi trường DATABASE_URL trỏ tới Supabase PostgreSQL.');
+const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://htniczhlsglanjntuyhc.supabase.co').trim();
+const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || 'sb_publishable_d9sydH2zFgaHcc0n_Ig8Ew_nWCMYtLA').trim();
+
+if (!SUPABASE_URL || !SUPABASE_KEY) {
+  console.error('❌ Thiếu SUPABASE_URL hoặc SUPABASE_SERVICE_ROLE_KEY trong biến môi trường.');
   process.exit(1);
 }
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
+const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false }
 });
 
 // Danh sách quẻ gieo năm mới ngẫu nhiên
@@ -67,72 +69,65 @@ const gameState = {
 };
 
 // ==================== HÀM HỖ TRỢ SUPABASE & CẤP BẬC ====================
-async function initDatabaseSchema() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id BIGSERIAL PRIMARY KEY,
-      username TEXT NOT NULL UNIQUE,
-      nickname TEXT NOT NULL DEFAULT '',
-      merit INTEGER NOT NULL DEFAULT 0,
-      sweeps INTEGER NOT NULL DEFAULT 0,
-      last_fortune_year INTEGER,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-
-    CREATE TABLE IF NOT EXISTS settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS chat_messages (
-      id BIGSERIAL PRIMARY KEY,
-      username TEXT NOT NULL,
-      display_name TEXT NOT NULL,
-      rank_label TEXT NOT NULL,
-      message TEXT NOT NULL,
-      created_at BIGINT NOT NULL
-    );
-
-    INSERT INTO settings (key, value)
-    VALUES ('current_track', 'zen.mp3')
-    ON CONFLICT (key) DO NOTHING;
-  `);
-}
-
 async function getCurrentTrack() {
-  const res = await pool.query("SELECT value FROM settings WHERE key = 'current_track'");
-  return res.rows[0] ? res.rows[0].value : 'zen.mp3';
+  const { data, error } = await supabase
+    .from('settings')
+    .select('value')
+    .eq('key', 'current_track')
+    .maybeSingle();
+
+  if (error) {
+    console.error('Lỗi đọc current_track:', error.message);
+    return 'zen.mp3';
+  }
+  return data && data.value ? data.value : 'zen.mp3';
 }
 
 async function setCurrentTrack(track) {
-  await pool.query(
-    `INSERT INTO settings (key, value) VALUES ('current_track', $1)
-     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-    [track]
-  );
+  const { error } = await supabase
+    .from('settings')
+    .upsert({ key: 'current_track', value: track }, { onConflict: 'key' });
+
+  if (error) {
+    throw new Error(`Không lưu được bài nhạc: ${error.message}`);
+  }
 }
 
 async function getUserByUsername(rawUsername) {
-  const res = await pool.query(
-    'SELECT * FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1',
-    [rawUsername]
-  );
-  return res.rows[0] || null;
+  const { data, error } = await supabase
+    .from('users')
+    .select('*')
+    .ilike('username', rawUsername)
+    .limit(1);
+
+  if (error) {
+    throw new Error(`Lỗi truy vấn user: ${error.message}`);
+  }
+  return (data && data[0]) || null;
 }
 
 async function findSoleAbbotUsername() {
-  const res = await pool.query(
-    'SELECT username, merit FROM users ORDER BY merit DESC, id ASC LIMIT 1'
-  );
-  const topUser = res.rows[0];
-  if (topUser && topUser.merit >= 500) {
-    return topUser.username.toLowerCase();
+  const { data, error } = await supabase
+    .from('users')
+    .select('username, merit, id')
+    .order('merit', { ascending: false })
+    .order('id', { ascending: true })
+    .limit(1);
+
+  if (error) {
+    console.error('Lỗi tìm Trụ Trì:', error.message);
+    return null;
+  }
+
+  const topUser = data && data[0];
+  if (topUser && Number(topUser.merit) >= 500) {
+    return String(topUser.username).toLowerCase();
   }
   return null;
 }
 
 function getRankInfo(userRow, abbotUsername) {
-  const isAbbot = Boolean(abbotUsername && userRow.username.toLowerCase() === abbotUsername);
+  const isAbbot = Boolean(abbotUsername && String(userRow.username).toLowerCase() === abbotUsername);
   if (isAbbot) {
     return {
       isAbbot: true,
@@ -142,7 +137,7 @@ function getRankInfo(userRow, abbotUsername) {
       pointsPerSweep: 25
     };
   }
-  if (userRow.merit >= 200) {
+  if (Number(userRow.merit) >= 200) {
     return {
       isAbbot: false,
       rankKey: 'senior',
@@ -161,18 +156,28 @@ function getRankInfo(userRow, abbotUsername) {
 }
 
 async function getLeaderboard(abbotUsername) {
-  const res = await pool.query(
-    'SELECT username, nickname, merit, sweeps FROM users ORDER BY merit DESC, sweeps DESC, id ASC LIMIT 15'
-  );
-  return res.rows.map((r, idx) => {
+  const { data, error } = await supabase
+    .from('users')
+    .select('username, nickname, merit, sweeps, id')
+    .order('merit', { ascending: false })
+    .order('sweeps', { ascending: false })
+    .order('id', { ascending: true })
+    .limit(15);
+
+  if (error) {
+    console.error('Lỗi tải bảng xếp hạng:', error.message);
+    return [];
+  }
+
+  return (data || []).map((r, idx) => {
     const rank = getRankInfo(r, abbotUsername);
     return {
       position: idx + 1,
       username: r.username,
-      nickname: r.nickname,
+      nickname: r.nickname || '',
       displayName: r.nickname ? `${r.nickname} (${r.username})` : r.username,
-      merit: r.merit,
-      sweeps: r.sweeps,
+      merit: Number(r.merit) || 0,
+      sweeps: Number(r.sweeps) || 0,
       title: rank.title,
       isAbbot: rank.isAbbot
     };
@@ -180,11 +185,24 @@ async function getLeaderboard(abbotUsername) {
 }
 
 async function getRecentChatMessages() {
-  const res = await pool.query(
-    `SELECT username, display_name AS "displayName", rank_label AS "rankLabel", message, created_at AS time
-     FROM chat_messages ORDER BY id DESC LIMIT 50`
-  );
-  return res.rows.reverse();
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('username, display_name, rank_label, message, created_at, id')
+    .order('id', { ascending: false })
+    .limit(50);
+
+  if (error) {
+    console.error('Lỗi tải lịch sử chat:', error.message);
+    return [];
+  }
+
+  return (data || []).reverse().map((row) => ({
+    username: row.username,
+    displayName: row.display_name,
+    rankLabel: row.rank_label,
+    message: row.message,
+    time: Number(row.created_at)
+  }));
 }
 
 function listAvailableTracks() {
@@ -223,10 +241,10 @@ async function refreshAllRanksAndBroadcast() {
     const dbUser = await getUserByUsername(p.username);
     if (dbUser) {
       const rank = getRankInfo(dbUser, abbotUsername);
-      p.merit = dbUser.merit;
-      p.sweeps = dbUser.sweeps;
-      p.nickname = dbUser.nickname;
-      p.displayName = dbUser.nickname ? `${dbUser.nickname} (${dbUser.username})` : dbUser.username;
+      p.merit = Number(dbUser.merit) || 0;
+      p.sweeps = Number(dbUser.sweeps) || 0;
+      p.nickname = dbUser.nickname || '';
+      p.displayName = p.nickname ? `${p.nickname} (${p.username})` : p.username;
       p.title = rank.title;
       p.outfit = rank.outfit;
       p.isAbbot = rank.isAbbot;
@@ -246,18 +264,18 @@ io.on('connection', (socket) => {
     try {
       const rawUsername = (data && data.username ? data.username : '').trim();
       if (!rawUsername) {
-        socket.emit('loginError', 'Vui lòng nhập tên tài khoản (username) đã tạo trên Supabase SQL.');
+        socket.emit('loginError', 'Vui lòng nhập tên tài khoản (username) đã tạo trên Supabase.');
         return;
       }
 
       const dbUser = await getUserByUsername(rawUsername);
       if (!dbUser) {
-        socket.emit('loginError', `Tài khoản "${rawUsername}" chưa có trên Supabase. Vui lòng tạo trước trên bảng users.`);
+        socket.emit('loginError', `Tài khoản "${rawUsername}" chưa tồn tại trên Supabase. Hãy tạo trước trên bảng users.`);
         return;
       }
 
       const alreadyOnline = Object.values(gameState.players).some(
-        (p) => p.username.toLowerCase() === dbUser.username.toLowerCase()
+        (p) => String(p.username).toLowerCase() === String(dbUser.username).toLowerCase()
       );
       if (alreadyOnline) {
         socket.emit('loginError', `Tài khoản "${dbUser.username}" đang trực tuyến. Mỗi tài khoản là duy nhất, không thể vào trùng.`);
@@ -273,13 +291,13 @@ io.on('connection', (socket) => {
       gameState.players[socket.id] = {
         id: socket.id,
         username: dbUser.username,
-        nickname: dbUser.nickname,
+        nickname: dbUser.nickname || '',
         displayName: dbUser.nickname ? `${dbUser.nickname} (${dbUser.username})` : dbUser.username,
         title: rank.title,
         outfit: rank.outfit,
         isAbbot: rank.isAbbot,
-        merit: dbUser.merit,
-        sweeps: dbUser.sweeps,
+        merit: Number(dbUser.merit) || 0,
+        sweeps: Number(dbUser.sweeps) || 0,
         x: 320 + Math.random() * 450,
         y: 430 + Math.random() * 170,
         facing: 'right',
@@ -307,7 +325,7 @@ io.on('connection', (socket) => {
       io.emit('leaderboardUpdate', leaderboard);
     } catch (err) {
       console.error('Lỗi loginUser:', err);
-      socket.emit('loginError', 'Lỗi kết nối cơ sở dữ liệu Supabase.');
+      socket.emit('loginError', 'Không kết nối được tới Supabase. Kiểm tra SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY.');
     }
   });
 
@@ -342,13 +360,18 @@ io.on('connection', (socket) => {
       const abbotBefore = await findSoleAbbotUsername();
       const rankBefore = getRankInfo(dbUser, abbotBefore);
 
-      const newMerit = dbUser.merit + rankBefore.pointsPerSweep;
-      const newSweeps = dbUser.sweeps + 1;
+      const newMerit = (Number(dbUser.merit) || 0) + rankBefore.pointsPerSweep;
+      const newSweeps = (Number(dbUser.sweeps) || 0) + 1;
 
-      await pool.query(
-        'UPDATE users SET merit = $1, sweeps = $2 WHERE id = $3',
-        [newMerit, newSweeps, dbUser.id]
-      );
+      const { error: updateErr } = await supabase
+        .from('users')
+        .update({ merit: newMerit, sweeps: newSweeps })
+        .eq('id', dbUser.id);
+
+      if (updateErr) {
+        console.error('Lỗi cập nhật điểm quét lá:', updateErr.message);
+        return;
+      }
 
       const abbotAfter = await findSoleAbbotUsername();
       const rankAfter = getRankInfo({ ...dbUser, merit: newMerit }, abbotAfter);
@@ -386,18 +409,23 @@ io.on('connection', (socket) => {
       if (!dbUser) return;
 
       const currentYear = new Date().getFullYear();
-      if (dbUser.last_fortune_year === currentYear) {
+      if (Number(dbUser.last_fortune_year) === currentYear) {
         socket.emit('fortuneError', `Năm ${currentYear} bạn đã gieo quẻ rồi.`);
         return;
       }
 
       const picked = NEW_YEAR_FORTUNES[Math.floor(Math.random() * NEW_YEAR_FORTUNES.length)];
-      const updatedMerit = dbUser.merit + picked.bonusMerit;
+      const updatedMerit = (Number(dbUser.merit) || 0) + picked.bonusMerit;
 
-      await pool.query(
-        'UPDATE users SET merit = $1, last_fortune_year = $2 WHERE id = $3',
-        [updatedMerit, currentYear, dbUser.id]
-      );
+      const { error: fortuneErr } = await supabase
+        .from('users')
+        .update({ merit: updatedMerit, last_fortune_year: currentYear })
+        .eq('id', dbUser.id);
+
+      if (fortuneErr) {
+        socket.emit('fortuneError', 'Không thể lưu quẻ lên Supabase.');
+        return;
+      }
 
       socket.emit('fortuneResult', {
         year: currentYear,
@@ -416,7 +444,7 @@ io.on('connection', (socket) => {
     try {
       const p = gameState.players[socket.id];
       const abbotUsername = await findSoleAbbotUsername();
-      if (!p || !abbotUsername || p.username.toLowerCase() !== abbotUsername) {
+      if (!p || !abbotUsername || String(p.username).toLowerCase() !== abbotUsername) {
         socket.emit('abbotError', 'Chỉ Sư Trụ Trì duy nhất mới có quyền chọn bài nhạc.');
         return;
       }
@@ -432,6 +460,7 @@ io.on('connection', (socket) => {
       io.emit('systemNotice', `🎵 Sư Trụ Trì ${p.displayName} đã đổi nhạc thiền sang: "${cleanTrack}".`);
     } catch (err) {
       console.error('Lỗi abbotChangeTrack:', err);
+      socket.emit('abbotError', err.message || 'Lỗi đổi nhạc.');
     }
   });
 
@@ -439,7 +468,7 @@ io.on('connection', (socket) => {
     try {
       const p = gameState.players[socket.id];
       const abbotUsername = await findSoleAbbotUsername();
-      if (!p || !abbotUsername || p.username.toLowerCase() !== abbotUsername) {
+      if (!p || !abbotUsername || String(p.username).toLowerCase() !== abbotUsername) {
         socket.emit('abbotError', 'Chỉ Sư Trụ Trì duy nhất mới có quyền đặt biệt danh.');
         return;
       }
@@ -458,7 +487,15 @@ io.on('connection', (socket) => {
         return;
       }
 
-      await pool.query('UPDATE users SET nickname = $1 WHERE id = $2', [newNickname, targetDb.id]);
+      const { error: nickErr } = await supabase
+        .from('users')
+        .update({ nickname: newNickname })
+        .eq('id', targetDb.id);
+
+      if (nickErr) {
+        socket.emit('abbotError', 'Không cập nhật được biệt danh trên Supabase.');
+        return;
+      }
 
       io.emit('systemNotice', `🏷️ Sư Trụ Trì đã đặt biệt danh "${newNickname || '(Xóa biệt danh)'}" cho ${targetDb.username}.`);
       await refreshAllRanksAndBroadcast();
@@ -475,11 +512,20 @@ io.on('connection', (socket) => {
       if (!text) return;
 
       const now = Date.now();
-      await pool.query(
-        `INSERT INTO chat_messages (username, display_name, rank_label, message, created_at)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [p.username, p.displayName, p.title, text, now]
-      );
+      const { error: chatErr } = await supabase
+        .from('chat_messages')
+        .insert({
+          username: p.username,
+          display_name: p.displayName,
+          rank_label: p.title,
+          message: text,
+          created_at: now
+        });
+
+      if (chatErr) {
+        console.error('Lỗi lưu chat:', chatErr.message);
+        return;
+      }
 
       io.emit('newChatMessage', {
         username: p.username,
@@ -505,13 +551,6 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 10000;
-initDatabaseSchema()
-  .then(() => {
-    server.listen(PORT, () => {
-      console.log(`🛕 Thiền Viện Tự Tâm (Supabase) chạy tại cổng ${PORT}`);
-    });
-  })
-  .catch((err) => {
-    console.error('❌ Khởi tạo bảng Supabase thất bại:', err);
-    process.exit(1);
-  });
+server.listen(PORT, () => {
+  console.log(`🛕 Thiền Viện Tự Tâm (Supabase SDK) chạy tại cổng ${PORT} — ${SUPABASE_URL}`);
+});

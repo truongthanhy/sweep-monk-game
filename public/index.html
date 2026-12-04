@@ -151,6 +151,7 @@
       <div class="space-y-1.5 border-t border-amber-800 pt-3">
         <label class="block text-xs font-bold text-yellow-400">2. Đặt Biệt Danh Cho Phật Tử / Chú Tiểu:</label>
         <select id="abbotTargetUser" class="w-full bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none"></select>
+        <input type="text" id="abbotTargetCustom" maxlength="50" placeholder="Hoặc nhập username bất kỳ (kể cả người đang offline)..." class="w-full bg-black/50 border border-amber-700 rounded-xl px-3 py-1.5 text-xs text-amber-100 outline-none mt-1">
         <div class="flex gap-2 mt-1.5">
           <input type="text" id="abbotNicknameInput" maxlength="30" placeholder="Nhập biệt danh mới (để trống để xóa)..." class="flex-1 bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none">
           <button onclick="abbotApplyNickname()" class="bg-amber-500 hover:bg-amber-400 text-amber-950 font-black px-3 py-2 rounded-xl text-xs">Gán Danh</button>
@@ -573,17 +574,36 @@
       if (!amIAbbot) document.getElementById('abbotModal').classList.add('hidden');
       if (me) document.getElementById('abbotCurrentName').textContent = me.displayName || me.username;
 
-      const targets = Object.values(players).filter((p) => p.username !== myUsername);
-      const key = targets.map((t) => `${t.username}|${t.displayName}|${t.title}`).join(',');
+      // Gộp người đang online + toàn bộ Bảng Công Đức (kể cả người offline)
+      const meKey = (myUsername || '').toLowerCase();
+      const seen = new Set([meKey]);
+      const online = [];
+      for (const p of Object.values(players)) {
+        const k = p.username.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        online.push(p);
+      }
+      const offline = [];
+      for (const r of leaderboard) {
+        const k = r.username.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        offline.push(r);
+      }
+
+      const key = [...online, ...offline].map((t) => `${t.username}|${t.displayName}|${t.title}`).join(',') + `#${online.length}`;
       if (key === lastTargetsKey) return;
       lastTargetsKey = key;
 
+      const opt = (t) => `<option value="${escapeHtml(t.username)}">${escapeHtml(t.displayName)} (${escapeHtml(t.title)})</option>`;
       const select = document.getElementById('abbotTargetUser');
       const currentVal = select.value;
-      select.innerHTML = targets.length
-        ? targets.map((t) => `<option value="${escapeHtml(t.username)}">${escapeHtml(t.displayName)} (${escapeHtml(t.title)})</option>`).join('')
-        : '<option value="">-- Không có người chơi khác online --</option>';
-      if (currentVal && targets.some((t) => t.username === currentVal)) select.value = currentVal;
+      let html = '';
+      if (online.length) html += `<optgroup label="🟢 Đang online">${online.map(opt).join('')}</optgroup>`;
+      if (offline.length) html += `<optgroup label="🏆 Bảng Công Đức">${offline.map(opt).join('')}</optgroup>`;
+      select.innerHTML = html || '<option value="">-- Chưa có người chơi khác --</option>';
+      if (currentVal && [...online, ...offline].some((t) => t.username === currentVal)) select.value = currentVal;
     }
 
     function populateTrackOptions(tracks, activeTrack) {
@@ -609,10 +629,16 @@
     }
 
     function abbotApplyNickname() {
-      const targetUsername = document.getElementById('abbotTargetUser').value;
+      const customInput = document.getElementById('abbotTargetCustom');
+      const targetUsername = customInput.value.trim() || document.getElementById('abbotTargetUser').value;
+      if (!targetUsername) {
+        showToast('Vui lòng chọn hoặc nhập username cần đặt biệt danh.');
+        return;
+      }
       const nickname = document.getElementById('abbotNicknameInput').value;
       socket.emit('abbotSetNickname', { targetUsername, nickname });
       document.getElementById('abbotNicknameInput').value = '';
+      customInput.value = '';
     }
 
     function abbotApplySelfName() {

@@ -119,7 +119,7 @@ async function getUserByUsername(rawUsername) {
   const { data, error } = await supabase
     .from('users')
     .select('*')
-    .ilike('username', rawUsername)
+    .ilike('username', String(rawUsername).replace(/[\\%_]/g, '\\$&')) // khớp chính xác, không phân biệt hoa/thường
     .limit(1);
 
   if (error) {

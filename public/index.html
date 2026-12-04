@@ -29,6 +29,12 @@
 
     /* Nút hành động theo ngữ cảnh (hiện khi đứng gần công trình) */
     #contextAction { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 18; display: none; }
+
+    /* Bảng điều khiển khi ở trong nhà vệ sinh */
+    #wcPanel { position: absolute; top: 52px; left: 12px; width: 270px; z-index: 19; display: none; }
+    .rps-btn { font-size: 34px; line-height: 1; padding: 12px 14px; border-radius: 16px; background: rgba(0,0,0,.5); border: 2px solid #b45309; transition: transform .1s; }
+    .rps-btn:hover { transform: scale(1.08); border-color: #facc15; }
+    .rps-btn:disabled { opacity: .35; transform: none; cursor: not-allowed; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-2 text-amber-100">
@@ -48,7 +54,12 @@
       <div class="space-y-4 text-left">
         <div>
           <label class="block text-xs uppercase tracking-wider font-bold text-yellow-400 mb-1">Tên Tài Khoản (SQL Unique):</label>
-          <input type="text" id="loginUsername" placeholder="Ví dụ: minh_triet" class="w-full bg-amber-950/80 border-2 border-amber-600 rounded-xl px-4 py-2.5 text-amber-100 focus:outline-none focus:border-yellow-400 font-semibold">
+          <input type="text" id="loginUsername" autocomplete="username" placeholder="Ví dụ: minh_triet" class="w-full bg-amber-950/80 border-2 border-amber-600 rounded-xl px-4 py-2.5 text-amber-100 focus:outline-none focus:border-yellow-400 font-semibold">
+        </div>
+        <div>
+          <label class="block text-xs uppercase tracking-wider font-bold text-yellow-400 mb-1">Mật Khẩu:</label>
+          <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Nhập mật khẩu..." class="w-full bg-amber-950/80 border-2 border-amber-600 rounded-xl px-4 py-2.5 text-amber-100 focus:outline-none focus:border-yellow-400 font-semibold">
+          <p class="text-[11px] text-amber-300/70 mt-1">Lần đầu đăng nhập (tài khoản chưa có mật khẩu): mật khẩu bạn nhập sẽ được lưu làm mật khẩu của tài khoản.</p>
         </div>
         <button onclick="submitLogin()" class="w-full bg-gradient-to-r from-yellow-500 via-amber-500 to-yellow-600 hover:from-yellow-400 text-amber-950 font-black text-base py-3 rounded-xl shadow-lg transform active:scale-95 transition">
           BƯỚC VÀO CỬA THIỀN ⛩️
@@ -83,6 +94,9 @@
           <button id="abbotPanelBtn" onclick="toggleAbbotModal()" class="hidden bg-yellow-500 hover:bg-yellow-400 text-amber-950 px-2.5 py-1 rounded-full text-xs font-black transition">
             👑 Quyền Trụ Trì
           </button>
+          <button onclick="openPasswordModal()" class="bg-black/60 hover:bg-amber-900/80 border border-amber-400/60 text-amber-200 px-2.5 py-1 rounded-full text-xs">
+            🔑 Mật khẩu
+          </button>
           <button id="musicToggleBtn" onclick="toggleMusic()" class="bg-black/60 hover:bg-amber-900/80 border border-yellow-400/60 text-yellow-300 px-2.5 py-1 rounded-full text-xs">
             🔇 Nhạc
           </button>
@@ -92,6 +106,21 @@
       <canvas id="gameCanvas" width="1200" height="700" class="w-full h-auto"></canvas>
 
       <div id="toast" class="bg-black/85 border border-yellow-400/70 text-yellow-100 text-xs font-semibold px-4 py-2 rounded-xl shadow-lg"></div>
+
+      <div id="wcPanel" class="bg-black/85 border-2 border-sky-400/80 rounded-2xl p-3 shadow-2xl text-xs space-y-2">
+        <div class="font-black text-sky-200 text-sm">🚽 Trong Nhà Vệ Sinh</div>
+        <div id="wcOccupants" class="text-sky-100/90"></div>
+        <div id="wcPkBox" class="space-y-1.5 border-t border-sky-800 pt-2">
+          <div class="font-bold text-yellow-300">⚔️ PK Kéo Búa Bao</div>
+          <div class="flex gap-1.5">
+            <input type="number" id="wcWager" min="1" max="500" value="10" class="w-20 bg-black/60 border border-amber-600 rounded-lg px-2 py-1 text-amber-100 outline-none">
+            <button onclick="pkChallenge()" class="flex-1 bg-red-600 hover:bg-red-500 text-white font-black rounded-lg px-2 py-1">Thách đấu</button>
+          </div>
+          <div class="text-[10px] text-amber-300/70">Cược phước đức (1–500). Thắng ăn điểm của đối thủ.</div>
+        </div>
+        <div id="wcPkHint" class="text-amber-200/80 italic"></div>
+        <button onclick="requestUseToilet()" class="w-full bg-sky-700 hover:bg-sky-600 text-white font-bold rounded-lg py-1.5">🚪 Ra ngoài (F)</button>
+      </div>
 
       <button id="contextAction" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black text-xs px-4 py-2 rounded-full shadow-lg border-2 border-amber-900"></button>
 
@@ -184,6 +213,37 @@
     </div>
   </div>
 
+  <!-- Modal Đổi Mật Khẩu -->
+  <div id="passwordModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-amber-950 border-4 border-amber-500 rounded-2xl p-5 max-w-sm w-full shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-amber-700 pb-2">
+        <h3 class="text-lg font-black text-yellow-300">🔑 Đổi Mật Khẩu</h3>
+        <button onclick="closePasswordModal()" class="text-amber-300 hover:text-white font-bold">✖</button>
+      </div>
+      <div id="pwMessage" class="hidden text-xs rounded-xl p-2.5"></div>
+      <input type="password" id="pwOld" autocomplete="current-password" placeholder="Mật khẩu hiện tại" class="w-full bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-sm text-amber-100 outline-none focus:border-yellow-400">
+      <input type="password" id="pwNew" autocomplete="new-password" placeholder="Mật khẩu mới (ít nhất 4 ký tự)" class="w-full bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-sm text-amber-100 outline-none focus:border-yellow-400">
+      <input type="password" id="pwConfirm" autocomplete="new-password" placeholder="Nhập lại mật khẩu mới" class="w-full bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-sm text-amber-100 outline-none focus:border-yellow-400" onkeydown="if(event.key==='Enter') submitPasswordChange()">
+      <button onclick="submitPasswordChange()" class="w-full bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black py-2 rounded-xl text-sm">Lưu Mật Khẩu Mới</button>
+    </div>
+  </div>
+
+  <!-- Modal PK Kéo Búa Bao -->
+  <div id="pkModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-red-500 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
+      <div class="text-xs uppercase tracking-widest text-red-300 font-bold">⚔️🚽 PK Trong Nhà Vệ Sinh</div>
+      <h3 id="pkTitle" class="text-xl font-black text-yellow-300"></h3>
+      <p id="pkText" class="text-sm text-amber-100 whitespace-pre-line"></p>
+      <div id="pkTimer" class="text-xs font-bold text-red-300"></div>
+      <div id="pkChoices" class="hidden flex justify-center gap-3">
+        <button class="rps-btn" onclick="pkChoose('scissors')" title="Kéo">✌️</button>
+        <button class="rps-btn" onclick="pkChoose('rock')" title="Búa">✊</button>
+        <button class="rps-btn" onclick="pkChoose('paper')" title="Bao">✋</button>
+      </div>
+      <div id="pkActions" class="flex gap-2 justify-center pt-1"></div>
+    </div>
+  </div>
+
   <!-- Modal Hiển Thị Quẻ Gieo Năm Mới -->
   <div id="fortuneModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
     <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
@@ -221,7 +281,7 @@
     let fortuneTree = { x: 930, y: 390, radius: 75 };
     let buddhaStatue = { x: 775, y: 372, radius: 70 };
     let toilet = { x: 222, y: 585, radius: 70 };
-    let toiletState = { occupantId: null, localEnd: 0 };
+    let toiletState = { occupants: [], capacity: 2 };
     let chatPanelVisible = false;
     let isMusicPlaying = false;
 
@@ -426,11 +486,15 @@
     function submitLogin() {
       const input = document.getElementById('loginUsername');
       const username = (input.value || '').trim();
+      const password = document.getElementById('loginPassword').value;
       document.getElementById('loginErrorBox').classList.add('hidden');
-      socket.emit('loginUser', { username });
+      socket.emit('loginUser', { username, password });
     }
 
     document.getElementById('loginUsername').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('loginPassword').focus();
+    });
+    document.getElementById('loginPassword').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') submitLogin();
     });
 
@@ -460,6 +524,8 @@
       pendingSweeps.clear();
 
       document.getElementById('loginModal').classList.add('hidden');
+      document.getElementById('loginPassword').value = '';
+      if (data.passwordJustCreated) showToast('🔑 Đã tạo mật khẩu cho tài khoản của bạn. Hãy ghi nhớ nhé!');
 
       if (data.currentTrack) setAudioTrack(data.currentTrack, false);
 
@@ -703,12 +769,7 @@
     socket.on('prayResult', showToast);
     socket.on('toiletDone', showToast);
 
-    socket.on('toiletState', (st) => {
-      const prev = toiletState.occupantId;
-      setToiletState(st);
-      if (prev && players[prev]) players[prev].inToilet = false;
-      if (st.occupantId && players[st.occupantId]) players[st.occupantId].inToilet = true;
-    });
+    socket.on('toiletState', setToiletState);
 
     socket.on('playerPraying', (info) => {
       const p = players[info.id];
@@ -720,8 +781,156 @@
     });
 
     function setToiletState(st) {
-      toiletState = { occupantId: st.occupantId, localEnd: performance.now() + (st.remainingMs || 0) };
+      toiletState = { occupants: st.occupants || [], capacity: st.capacity || 2 };
+      const inside = new Set(toiletState.occupants);
+      for (const id in players) players[id].inToilet = inside.has(id);
+      updateWcPanel();
     }
+
+    // ==================== BẢNG WC & PK ====================
+    let pk = null;           // trạng thái trận PK hiện tại (từ server)
+    let pkLocalDeadline = 0;
+    let pkTimerHandle = null;
+
+    function updateWcPanel() {
+      const panel = document.getElementById('wcPanel');
+      const me = myId && players[myId];
+      if (!me || !me.inToilet) { panel.style.display = 'none'; return; }
+      panel.style.display = 'block';
+      const others = toiletState.occupants.filter((id) => id !== myId && players[id]);
+      document.getElementById('wcOccupants').innerHTML =
+        `👥 ${toiletState.occupants.length}/${toiletState.capacity} người: ` +
+        (others.length ? others.map((id) => `<b>${escapeHtml(players[id].displayName)}</b> (${players[id].merit}đ)`).join(', ') : '<i>chỉ có mình bạn</i>');
+      const canPk = others.length > 0 && !pk;
+      document.getElementById('wcPkBox').style.display = canPk ? 'block' : 'none';
+      document.getElementById('wcPkHint').textContent = others.length
+        ? (pk ? '⚔️ Đang PK...' : '')
+        : '⏳ Chờ thêm một người vào WC để PK kéo búa bao.';
+    }
+
+    function pkChallenge() {
+      const wager = parseInt(document.getElementById('wcWager').value, 10);
+      if (!wager || wager < 1 || wager > 500) { showToast('Mức cược phải từ 1 đến 500.'); return; }
+      socket.emit('pkChallenge', { wager });
+    }
+    function pkRespond(accept) { if (pk) socket.emit('pkRespond', { matchId: pk.matchId, accept }); }
+    function pkCancel() { socket.emit('pkCancel'); }
+    function pkChoose(choice) { if (pk) socket.emit('pkChoose', { matchId: pk.matchId, choice }); }
+    function closePkModal() {
+      document.getElementById('pkModal').classList.add('hidden');
+      clearInterval(pkTimerHandle);
+    }
+
+    const RPS_ICON = { rock: '✊ Búa', paper: '✋ Bao', scissors: '✌️ Kéo' };
+
+    function tickPkTimer() {
+      const secs = Math.max(0, Math.ceil((pkLocalDeadline - performance.now()) / 1000));
+      document.getElementById('pkTimer').textContent = pk ? `⏳ Còn ${secs} giây` : '';
+    }
+
+    function setPkActions(html) {
+      document.getElementById('pkActions').innerHTML = html;
+    }
+
+    socket.on('pkState', (st) => {
+      pk = st;
+      pkLocalDeadline = performance.now() + st.remainingMs;
+      const iAmChallenger = st.challengerId === myId;
+      const otherName = iAmChallenger ? st.opponentName : st.challengerName;
+      const title = document.getElementById('pkTitle');
+      const text = document.getElementById('pkText');
+      const choices = document.getElementById('pkChoices');
+
+      if (st.state === 'pending') {
+        choices.classList.add('hidden');
+        if (iAmChallenger) {
+          title.textContent = 'Đã gửi lời thách đấu!';
+          text.textContent = `Đang chờ ${otherName} chấp nhận...\nMức cược: ${st.wager} phước đức`;
+          setPkActions('<button onclick="pkCancel()" class="bg-black/60 border border-amber-600 text-amber-200 font-bold px-4 py-2 rounded-xl text-sm">Rút lại</button>');
+        } else {
+          title.textContent = `${otherName} thách đấu bạn!`;
+          text.textContent = `Kéo – Búa – Bao, cược ${st.wager} phước đức.\nThắng ăn ${st.wager}, thua mất ${st.wager}.`;
+          setPkActions(
+            '<button onclick="pkRespond(false)" class="bg-black/60 border border-amber-600 text-amber-200 font-bold px-4 py-2 rounded-xl text-sm">Từ chối</button>' +
+            '<button onclick="pkRespond(true)" class="bg-red-600 hover:bg-red-500 text-white font-black px-6 py-2 rounded-xl text-sm">⚔️ Chấp nhận</button>');
+        }
+      } else {
+        title.textContent = `Ra tay! (cược ${st.wager})`;
+        choices.classList.remove('hidden');
+        choices.querySelectorAll('button').forEach((b) => { b.disabled = Boolean(st.myChoice); });
+        text.textContent = st.myChoice
+          ? `Bạn đã ra ${RPS_ICON[st.myChoice]}.\n${st.opponentChosen ? 'Đối thủ cũng đã ra tay...' : `Đang chờ ${otherName}...`}`
+          : `Chọn Kéo, Búa hoặc Bao để đấu với ${otherName}.\n${st.opponentChosen ? '⚡ Đối thủ đã ra tay!' : ''}\nHết giờ mà chưa chọn sẽ bị xử thua.`;
+        setPkActions('');
+      }
+
+      document.getElementById('pkModal').classList.remove('hidden');
+      clearInterval(pkTimerHandle);
+      tickPkTimer();
+      pkTimerHandle = setInterval(tickPkTimer, 250);
+      updateWcPanel();
+    });
+
+    socket.on('pkEnded', (r) => {
+      pk = null;
+      clearInterval(pkTimerHandle);
+      document.getElementById('pkTimer').textContent = '';
+      document.getElementById('pkChoices').classList.add('hidden');
+      const title = document.getElementById('pkTitle');
+      const text = document.getElementById('pkText');
+      const myChoice = r.choices[myId];
+      const otherId = r.challengerId === myId ? r.opponentId : r.challengerId;
+      const otherName = r.challengerId === myId ? r.opponentName : r.challengerName;
+      const theirChoice = r.choices[otherId];
+      const hands = (myChoice || theirChoice)
+        ? `Bạn: ${myChoice ? RPS_ICON[myChoice] : '—'}   vs   ${otherName}: ${theirChoice ? RPS_ICON[theirChoice] : '—'}\n`
+        : '';
+
+      if (r.outcome === 'win') {
+        const iWon = r.winnerId === myId;
+        title.textContent = iWon ? '🎉 BẠN THẮNG!' : '💀 BẠN THUA!';
+        text.textContent = hands + (r.reason ? r.reason + '\n' : '') +
+          (iWon ? `+${r.amount} phước đức` : `−${r.amount} phước đức`);
+      } else if (r.outcome === 'tie') {
+        title.textContent = '🤝 HÒA!';
+        text.textContent = hands + 'Không ai mất phước đức.';
+      } else {
+        title.textContent = 'Trận đấu đã hủy';
+        text.textContent = r.reason || '';
+      }
+      setPkActions('<button onclick="closePkModal()" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black px-6 py-2 rounded-xl text-sm">Đóng</button>');
+      document.getElementById('pkModal').classList.remove('hidden');
+      updateWcPanel();
+    });
+
+    // ==================== ĐỔI MẬT KHẨU ====================
+    function openPasswordModal() {
+      ['pwOld', 'pwNew', 'pwConfirm'].forEach((id) => { document.getElementById(id).value = ''; });
+      document.getElementById('pwMessage').classList.add('hidden');
+      document.getElementById('passwordModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('pwOld').focus(), 50);
+    }
+    function closePasswordModal() {
+      document.getElementById('passwordModal').classList.add('hidden');
+      document.activeElement && document.activeElement.blur();
+    }
+    function showPwMessage(ok, msg) {
+      const el = document.getElementById('pwMessage');
+      el.textContent = msg;
+      el.className = 'text-xs rounded-xl p-2.5 ' + (ok ? 'bg-emerald-950/90 border border-emerald-500 text-emerald-200' : 'bg-red-950/90 border border-red-500 text-red-200');
+    }
+    function submitPasswordChange() {
+      const oldPassword = document.getElementById('pwOld').value;
+      const newPassword = document.getElementById('pwNew').value;
+      const confirm = document.getElementById('pwConfirm').value;
+      if (newPassword.length < 4) { showPwMessage(false, 'Mật khẩu mới phải có ít nhất 4 ký tự.'); return; }
+      if (newPassword !== confirm) { showPwMessage(false, 'Mật khẩu nhập lại không khớp.'); return; }
+      socket.emit('changePassword', { oldPassword, newPassword });
+    }
+    socket.on('passwordResult', (r) => {
+      showPwMessage(r.ok, r.message);
+      if (r.ok) setTimeout(closePasswordModal, 1200);
+    });
 
     let toastTimer = null;
     function showToast(msg) {
@@ -740,7 +949,9 @@
       );
     });
 
+    const pkBubble = { until: 0 };
     socket.on('systemNotice', (text) => {
+      if (text.startsWith('⚔️🚽')) pkBubble.until = performance.now() + 4000;
       const bar = document.getElementById('systemNoticeBar');
       bar.textContent = text;
       bar.classList.remove('hidden');
@@ -769,6 +980,7 @@
       abbotUsername = data.abbotUsername;
       mergePlayers(data.players || {});
       if (data.toilet) setToiletState(data.toilet);
+      else updateWcPanel();
       renderLeaderboard(data.leaderboard || []);
       if (myId && players[myId]) updateTopHud(players[myId]);
       refreshAbbotButtonAndUsers();
@@ -937,7 +1149,7 @@
     let lastContextKey = '';
     function updateContextAction(me) {
       let key = '';
-      if (me.inToilet) key = '';
+      if (me.inToilet) key = 'leave';
       else if (dist(me, buddhaStatue) <= buddhaStatue.radius + 25) key = 'pray';
       else if (dist(me, toilet) <= toilet.radius + 20) key = 'toilet';
       else if (dist(me, fortuneTree) <= fortuneTree.radius + 45) key = 'fortune';
@@ -948,7 +1160,8 @@
       const cfg = {
         pray: ['🙏 Thắp hương & Khấn (Q)', openPrayModal],
         toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
-        fortune: ['🎋 Hái quẻ năm mới (E)', requestDrawFortune]
+        fortune: ['🎋 Hái quẻ năm mới (E)', requestDrawFortune],
+        leave: ['🚪 Ra khỏi nhà vệ sinh (F)', requestUseToilet]
       }[key];
       btn.textContent = cfg[0];
       btn.onclick = cfg[1];
@@ -974,17 +1187,22 @@
     }
 
     function drawToiletOverlay(now) {
-      const occupied = toiletState.occupantId && players[toiletState.occupantId];
+      const n = toiletState.occupants.length;
+      const full = n >= toiletState.capacity;
+      const color = full ? '#dc2626' : (n > 0 ? '#eab308' : '#16a34a');
       ctx.save();
       ctx.translate(toilet.x, toilet.y);
-      ctx.fillStyle = occupied ? '#dc2626' : '#16a34a';
+      ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(24, -30, 6, 0, Math.PI * 2);
       ctx.fill();
-      outlinedText(ctx, occupied ? '🔴 Có người' : '🟢 Trống', 0, 26, occupied ? '#fca5a5' : '#86efac', 'bold 11px sans-serif');
-      if (occupied) {
-        const secs = Math.max(0, Math.ceil((toiletState.localEnd - now) / 1000));
-        outlinedText(ctx, `💭 ${occupied.displayName || occupied.username} ... ${secs}s`, 0, -112, '#e0f2fe', 'bold 11px sans-serif');
+      const label = full ? `🔴 Đầy ${n}/${toiletState.capacity}` : (n > 0 ? `🟡 ${n}/${toiletState.capacity}` : '🟢 Trống');
+      outlinedText(ctx, label, 0, 26, full ? '#fca5a5' : (n > 0 ? '#fde68a' : '#86efac'), 'bold 11px sans-serif');
+      if (n === 2 && pkBubble.until > now) {
+        outlinedText(ctx, '⚔️ Đang PK kéo búa bao!', 0, -112, '#fca5a5', 'bold 12px sans-serif');
+      } else if (n > 0) {
+        const names = toiletState.occupants.map((id) => players[id] ? (players[id].displayName || players[id].username) : '').filter(Boolean).join(' & ');
+        outlinedText(ctx, `💭 ${names}`, 0, -112, '#e0f2fe', 'bold 11px sans-serif');
       }
       ctx.restore();
     }

@@ -12,7 +12,7 @@
 
     /* Joystick nhỏ gọn góc dưới bên trái */
     .joystick-base { width: 90px; height: 90px; background: rgba(0, 0, 0, 0.5); border: 2px solid rgba(253, 224, 71, 0.55); border-radius: 50%; position: absolute; bottom: 14px; left: 14px; touch-action: none; display: none; z-index: 15; }
-    .joystick-thumb { width: 38px; height: 38px; background: rgba(253, 224, 71, 0.92); border-radius: 50%; position: absolute; top: 26px; left: 26px; box-shadow: 0 4px 10px rgba(0,0,0,0.65); }
+    .joystick-thumb { width: 38px; height: 38px; background: rgba(253, 224, 71, 0.92); border-radius: 50%; position: absolute; top: 26px; left: 26px; box-shadow: 0 4px 10px rgba(0,0,0,0.65); will-change: transform; }
 
     /* Khung Chat góc dưới bên phải */
     #chatWidget { position: absolute; bottom: 14px; right: 14px; width: 300px; z-index: 20; }
@@ -23,6 +23,12 @@
     #chatInputBar { padding: 7px; background: #26130b; border-top: 1px solid #92400e; }
     #chatInput { width: 100%; background: rgba(0,0,0,0.55); border: 1px solid #92400e; border-radius: 8px; color: #fff; padding: 6px 10px; font-size: 12.5px; outline: none; }
     #chatInput:focus { border-color: #facc15; }
+
+    /* Thông báo nhỏ nổi trên canvas */
+    #toast { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); z-index: 25; pointer-events: none; transition: opacity .3s; opacity: 0; }
+
+    /* Nút hành động theo ngữ cảnh (hiện khi đứng gần công trình) */
+    #contextAction { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); z-index: 18; display: none; }
   </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-2 text-amber-100">
@@ -64,9 +70,15 @@
           <span class="text-yellow-400">✨ Công Đức: <span id="uiMerit">0</span></span>
           <span class="text-amber-200">🧹 Quét: <span id="uiSweeps">0</span></span>
         </div>
-        <div class="flex items-center gap-2">
-          <button id="drawFortuneBtn" onclick="requestDrawFortune()" class="bg-emerald-700 hover:bg-emerald-600 text-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+        <div class="flex flex-wrap items-center gap-2">
+          <button onclick="requestDrawFortune()" class="bg-emerald-700 hover:bg-emerald-600 text-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🎋 Hái Quẻ (E)
+          </button>
+          <button onclick="openPrayModal()" class="bg-orange-700 hover:bg-orange-600 text-orange-100 border border-orange-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🙏 Khấn (Q)
+          </button>
+          <button onclick="requestUseToilet()" class="bg-sky-800 hover:bg-sky-700 text-sky-100 border border-sky-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🚻 Vệ Sinh (F)
           </button>
           <button id="abbotPanelBtn" onclick="toggleAbbotModal()" class="hidden bg-yellow-500 hover:bg-yellow-400 text-amber-950 px-2.5 py-1 rounded-full text-xs font-black transition">
             👑 Quyền Trụ Trì
@@ -78,6 +90,10 @@
       </div>
 
       <canvas id="gameCanvas" width="1200" height="700" class="w-full h-auto"></canvas>
+
+      <div id="toast" class="bg-black/85 border border-yellow-400/70 text-yellow-100 text-xs font-semibold px-4 py-2 rounded-xl shadow-lg"></div>
+
+      <button id="contextAction" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black text-xs px-4 py-2 rounded-full shadow-lg border-2 border-amber-900"></button>
 
       <!-- Joystick Mobile -->
       <div id="joystickBase" class="joystick-base">
@@ -136,9 +152,33 @@
         <label class="block text-xs font-bold text-yellow-400">2. Đặt Biệt Danh Cho Phật Tử / Chú Tiểu:</label>
         <select id="abbotTargetUser" class="w-full bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none"></select>
         <div class="flex gap-2 mt-1.5">
-          <input type="text" id="abbotNicknameInput" placeholder="Nhập biệt danh mới (để trống để xóa)..." class="flex-1 bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none">
+          <input type="text" id="abbotNicknameInput" maxlength="30" placeholder="Nhập biệt danh mới (để trống để xóa)..." class="flex-1 bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none">
           <button onclick="abbotApplyNickname()" class="bg-amber-500 hover:bg-amber-400 text-amber-950 font-black px-3 py-2 rounded-xl text-xs">Gán Danh</button>
         </div>
+      </div>
+
+      <!-- Trụ Trì tự đổi tên của chính mình -->
+      <div class="space-y-1.5 border-t border-amber-800 pt-3">
+        <label class="block text-xs font-bold text-yellow-400">3. Đổi Pháp Danh Của Chính Mình:</label>
+        <div class="text-[11px] text-amber-300/80">Tên hiện tại: <span id="abbotCurrentName" class="font-bold text-amber-100"></span></div>
+        <div class="flex gap-2 mt-1.5">
+          <input type="text" id="abbotSelfNameInput" maxlength="30" placeholder="Nhập pháp danh mới (để trống để xóa)..." class="flex-1 bg-black/60 border border-amber-600 rounded-xl px-3 py-2 text-xs text-amber-100 outline-none">
+          <button onclick="abbotApplySelfName()" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black px-3 py-2 rounded-xl text-xs">Đổi Tên</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Khấn Trước Tượng Phật -->
+  <div id="prayModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-gradient-to-b from-amber-900 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
+      <div class="text-4xl">🪷🙏🪷</div>
+      <h3 class="text-xl font-black text-yellow-300">Thắp Hương Khấn Nguyện</h3>
+      <p class="text-xs text-amber-200">Thành tâm gửi một lời khấn trước Tượng Phật (có thể để trống để khấn thầm).</p>
+      <input type="text" id="prayWishInput" maxlength="80" placeholder="Ví dụ: Cầu cho gia đình bình an..." class="w-full bg-black/60 border-2 border-amber-600 rounded-xl px-4 py-2.5 text-sm text-amber-100 outline-none focus:border-yellow-400" onkeydown="if(event.key==='Enter') submitPray()">
+      <div class="flex gap-2 justify-center pt-1">
+        <button onclick="closePrayModal()" class="bg-black/60 border border-amber-600 text-amber-200 font-bold px-4 py-2 rounded-xl text-sm">Thôi</button>
+        <button onclick="submitPray()" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black px-6 py-2 rounded-xl text-sm">🕯️ Thắp Hương & Khấn</button>
       </div>
     </div>
   </div>
@@ -158,9 +198,15 @@
   </div>
 
   <script>
-    const socket = io();
+    const socket = io({ transports: ['websocket', 'polling'] });
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    const WORLD = { minX: 150, maxX: 1050, minY: 340, maxY: 640 };
+    const SPEED = 300;            // px / giây (không phụ thuộc FPS)
+    const SEND_INTERVAL = 50;     // ms — gửi vị trí tối đa 20 lần/giây
+    const SWEEP_RADIUS = 40;
 
     const bgImage = new Image();
     bgImage.src = 'bg.png';
@@ -172,12 +218,210 @@
     let leaderboard = [];
     let abbotUsername = null;
     let fortuneTree = { x: 930, y: 390, radius: 75 };
+    let buddhaStatue = { x: 775, y: 372, radius: 70 };
+    let toilet = { x: 222, y: 585, radius: 70 };
+    let toiletState = { occupantId: null, localEnd: 0 };
     let chatPanelVisible = false;
     let isMusicPlaying = false;
 
-    const keys = { w: false, a: false, s: false, d: false, ArrowUp: false, ArrowLeft: false, ArrowDown: false, ArrowRight: false };
+    const pendingSweeps = new Set();
+    const keys = { w: false, a: false, s: false, d: false, arrowup: false, arrowleft: false, arrowdown: false, arrowright: false };
     let joystickDir = { x: 0, y: 0 };
 
+    // ==================== LỚP NỀN TĨNH (VẼ 1 LẦN) ====================
+    const staticLayer = document.createElement('canvas');
+    staticLayer.width = W;
+    staticLayer.height = H;
+    const sctx = staticLayer.getContext('2d');
+
+    function outlinedText(c, text, x, y, fill, font) {
+      c.font = font;
+      c.textAlign = 'center';
+      c.lineJoin = 'round';
+      c.lineWidth = 3.5;
+      c.strokeStyle = 'rgba(0,0,0,0.85)';
+      c.strokeText(text, x, y);
+      c.fillStyle = fill;
+      c.fillText(text, x, y);
+    }
+
+    function buildStaticLayer() {
+      sctx.clearRect(0, 0, W, H);
+      if (bgImage.complete && bgImage.naturalWidth !== 0) {
+        sctx.drawImage(bgImage, 0, 0, W, H);
+      } else {
+        sctx.fillStyle = '#3b1408';
+        sctx.fillRect(0, 0, W, H);
+      }
+      drawFortuneTree(sctx);
+      drawBuddhaStatue(sctx);
+      drawToiletBuilding(sctx);
+    }
+    bgImage.onload = buildStaticLayer;
+    buildStaticLayer();
+
+    function drawInteractionRing(c, x, y, r, color) {
+      c.strokeStyle = color;
+      c.setLineDash([6, 6]);
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(x, y, r, 0, Math.PI * 2);
+      c.stroke();
+      c.setLineDash([]);
+    }
+
+    function drawFortuneTree(c) {
+      c.save();
+      c.translate(fortuneTree.x, fortuneTree.y);
+      drawInteractionRing(c, 0, 18, fortuneTree.radius, 'rgba(250, 204, 21, 0.55)');
+
+      c.fillStyle = '#5c2d16';
+      c.fillRect(-10, -25, 20, 45);
+
+      c.fillStyle = '#15803d';
+      c.beginPath();
+      c.arc(0, -45, 42, 0, Math.PI * 2);
+      c.arc(-28, -32, 28, 0, Math.PI * 2);
+      c.arc(28, -32, 28, 0, Math.PI * 2);
+      c.fill();
+
+      [{ tx: -18, ty: -42, col: '#dc2626' }, { tx: 14, ty: -48, col: '#eab308' }, { tx: 2, ty: -28, col: '#dc2626' }]
+        .forEach((t) => { c.fillStyle = t.col; c.fillRect(t.tx - 4, t.ty, 8, 14); });
+
+      outlinedText(c, '🎋 Cây Hái Quẻ (E)', 0, -98, '#fde047', 'bold 13px sans-serif');
+      c.restore();
+    }
+
+    function drawBuddhaStatue(c) {
+      const { x, y, radius } = buddhaStatue;
+      c.save();
+      c.translate(x, y);
+      drawInteractionRing(c, 0, 0, radius, 'rgba(251, 146, 60, 0.6)');
+
+      // Hào quang
+      const halo = c.createRadialGradient(0, -62, 4, 0, -62, 44);
+      halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)');
+      halo.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      c.fillStyle = halo;
+      c.beginPath();
+      c.arc(0, -62, 44, 0, Math.PI * 2);
+      c.fill();
+
+      // Bệ đá
+      c.fillStyle = '#57534e';
+      c.fillRect(-34, 4, 68, 14);
+      c.fillStyle = '#78716c';
+      c.fillRect(-28, -4, 56, 10);
+
+      // Đài sen
+      c.fillStyle = '#f472b6';
+      for (let i = -3; i <= 3; i++) {
+        c.beginPath();
+        c.ellipse(i * 9, -8, 7, 11, 0, Math.PI, 0);
+        c.fill();
+      }
+      c.strokeStyle = '#be185d';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(-32, -8);
+      c.lineTo(32, -8);
+      c.stroke();
+
+      // Thân tượng (ngồi kiết già) — vàng kim
+      const gold = c.createLinearGradient(-26, -90, 26, -8);
+      gold.addColorStop(0, '#fde68a');
+      gold.addColorStop(0.5, '#eab308');
+      gold.addColorStop(1, '#a16207');
+      c.fillStyle = gold;
+      // Chân xếp bằng
+      c.beginPath();
+      c.ellipse(0, -16, 28, 10, 0, 0, Math.PI * 2);
+      c.fill();
+      // Thân
+      c.beginPath();
+      c.moveTo(-20, -18);
+      c.quadraticCurveTo(-22, -52, 0, -56);
+      c.quadraticCurveTo(22, -52, 20, -18);
+      c.closePath();
+      c.fill();
+      // Đầu
+      c.beginPath();
+      c.arc(0, -66, 12, 0, Math.PI * 2);
+      c.fill();
+      // Búi tóc (nhục kế)
+      c.beginPath();
+      c.arc(0, -80, 5, 0, Math.PI * 2);
+      c.fill();
+      // Tay kết ấn thiền định
+      c.fillStyle = '#ca8a04';
+      c.beginPath();
+      c.ellipse(0, -24, 9, 4, 0, 0, Math.PI * 2);
+      c.fill();
+      // Mắt khép
+      c.strokeStyle = '#78350f';
+      c.lineWidth = 1.3;
+      c.beginPath();
+      c.arc(-4.5, -66, 2.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      c.moveTo(7, -66);
+      c.arc(4.5, -66, 2.5, 0.15 * Math.PI, 0.85 * Math.PI);
+      c.stroke();
+
+      // Lư hương phía trước
+      c.fillStyle = '#7c2d12';
+      c.fillRect(-9, 22, 18, 10);
+      c.fillStyle = '#a16207';
+      c.fillRect(-11, 20, 22, 3);
+
+      outlinedText(c, '🪷 Tượng Phật — Khấn (Q)', 0, -100, '#fdba74', 'bold 13px sans-serif');
+      c.restore();
+    }
+
+    function drawToiletBuilding(c) {
+      const { x, y, radius } = toilet;
+      c.save();
+      c.translate(x, y);
+      drawInteractionRing(c, 0, 0, radius, 'rgba(56, 189, 248, 0.55)');
+
+      // Tường
+      c.fillStyle = '#e7d8c4';
+      c.fillRect(-36, -62, 72, 70);
+      c.strokeStyle = '#7c2d12';
+      c.lineWidth = 2;
+      c.strokeRect(-36, -62, 72, 70);
+
+      // Mái ngói đỏ cong
+      c.fillStyle = '#b91c1c';
+      c.beginPath();
+      c.moveTo(-48, -60);
+      c.quadraticCurveTo(-30, -66, -24, -84);
+      c.lineTo(24, -84);
+      c.quadraticCurveTo(30, -66, 48, -60);
+      c.closePath();
+      c.fill();
+      c.fillStyle = '#7f1d1d';
+      c.fillRect(-26, -88, 52, 5);
+
+      // Cửa gỗ
+      c.fillStyle = '#78350f';
+      c.fillRect(-15, -40, 30, 48);
+      c.fillStyle = '#facc15';
+      c.beginPath();
+      c.arc(9, -16, 2.5, 0, Math.PI * 2);
+      c.fill();
+
+      // Bảng WC
+      c.fillStyle = '#1e3a8a';
+      c.fillRect(-14, -56, 28, 12);
+      c.fillStyle = '#fff';
+      c.font = 'bold 10px sans-serif';
+      c.textAlign = 'center';
+      c.fillText('WC', 0, -46.5);
+
+      outlinedText(c, '🚻 Nhà Vệ Sinh (F)', 0, -98, '#7dd3fc', 'bold 13px sans-serif');
+      c.restore();
+    }
+
+    // ==================== ĐĂNG NHẬP ====================
     function submitLogin() {
       const input = document.getElementById('loginUsername');
       const username = (input.value || '').trim();
@@ -197,38 +441,57 @@
 
     socket.on('loginSuccess', (data) => {
       myId = data.playerId;
-      players = data.players || {};
-      leaderboard = data.leaderboard || [];
+      players = {};
+      mergePlayers(data.players || {});
       abbotUsername = data.abbotUsername;
       fortuneTree = data.fortuneTree || fortuneTree;
+      buddhaStatue = data.buddhaStatue || buddhaStatue;
+      toilet = data.toilet || toilet;
+      if (data.toiletState) setToiletState(data.toiletState);
+      buildStaticLayer();
 
       const me = players[myId];
       if (me) {
         myUsername = me.username;
-        myLeaves = me.leaves || [];
         updateTopHud(me);
       }
+      myLeaves = data.myLeaves || [];
+      pendingSweeps.clear();
 
       document.getElementById('loginModal').classList.add('hidden');
 
-      // Nạp bài nhạc hiện tại do server/Trụ Trì quy định
-      if (data.currentTrack) {
-        setAudioTrack(data.currentTrack, false);
-      }
+      if (data.currentTrack) setAudioTrack(data.currentTrack, false);
 
       populateTrackOptions(data.availableTracks || [], data.currentTrack);
-      renderLeaderboard(leaderboard);
+      renderLeaderboard(data.leaderboard || []);
       refreshAbbotButtonAndUsers();
 
       const chatBox = document.getElementById('chatMessages');
       chatBox.innerHTML = '';
       (data.chatMessages || []).forEach(appendChatMsg);
 
-      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) {
-        setupJoystick();
-      }
+      if ('ontouchstart' in window || navigator.maxTouchPoints > 0) setupJoystick();
     });
 
+    // Gộp dữ liệu người chơi từ server mà không làm giật vị trí của chính mình
+    function mergePlayers(serverPlayers) {
+      const next = {};
+      for (const id of Object.keys(serverPlayers)) {
+        const sp = serverPlayers[id];
+        const old = players[id];
+        if (old) {
+          const keepX = old.x, keepY = old.y, keepFacing = old.facing;
+          Object.assign(old, sp);
+          if (id === myId) { old.x = keepX; old.y = keepY; old.facing = keepFacing; }
+          next[id] = old;
+        } else {
+          next[id] = Object.assign({ rx: sp.x, ry: sp.y }, sp);
+        }
+      }
+      players = next;
+    }
+
+    // ==================== ÂM NHẠC ====================
     function setAudioTrack(trackSrc, autoPlayIfActive = true) {
       const audio = document.getElementById('zenAudio');
       const source = document.getElementById('zenAudioSource');
@@ -236,9 +499,7 @@
         source.setAttribute('src', trackSrc);
         audio.load();
       }
-      if (autoPlayIfActive && isMusicPlaying) {
-        audio.play().catch(() => {});
-      }
+      if (autoPlayIfActive && isMusicPlaying) audio.play().catch(() => {});
     }
 
     function toggleMusic() {
@@ -252,20 +513,28 @@
         audio.play().then(() => {
           isMusicPlaying = true;
           btn.innerHTML = '🎵 Đang Phát';
-        }).catch(() => {
-          alert('Trình duyệt yêu cầu tương tác để phát nhạc.');
-        });
+        }).catch(() => showToast('Trình duyệt yêu cầu tương tác để phát nhạc.'));
       }
     }
 
+    // ==================== HUD & BẢNG XẾP HẠNG ====================
+    let lastHudKey = '';
     function updateTopHud(me) {
+      const key = `${me.title}|${me.merit}|${me.sweeps}`;
+      if (key === lastHudKey) return;
+      lastHudKey = key;
       document.getElementById('uiRankBadge').textContent = me.title;
       document.getElementById('uiMerit').textContent = me.merit;
       document.getElementById('uiSweeps').textContent = me.sweeps;
     }
 
+    let lastLeaderboardKey = '';
     function renderLeaderboard(list) {
       leaderboard = list || [];
+      const key = JSON.stringify(leaderboard) + myUsername;
+      if (key === lastLeaderboardKey) return; // không đổi → khỏi vẽ lại DOM
+      lastLeaderboardKey = key;
+
       const container = document.getElementById('leaderboardList');
       if (!leaderboard.length) {
         container.innerHTML = '<div class="text-amber-400/70 italic">Chưa có dữ liệu công đức.</div>';
@@ -282,9 +551,9 @@
           <div class="p-2 rounded-xl border ${borderClass} flex items-center justify-between gap-2">
             <div class="min-w-0">
               <div class="font-bold text-amber-100 truncate">
-                #${item.position} ${item.isAbbot ? '👑' : ''} ${item.displayName}
+                #${item.position} ${item.isAbbot ? '👑' : ''} ${escapeHtml(item.displayName)}
               </div>
-              <div class="text-[11px] ${item.isAbbot ? 'text-yellow-300 font-bold' : 'text-amber-300/80'}">${item.title}</div>
+              <div class="text-[11px] ${item.isAbbot ? 'text-yellow-300 font-bold' : 'text-amber-300/80'}">${escapeHtml(item.title)}</div>
             </div>
             <div class="text-right shrink-0">
               <div class="font-black text-yellow-400">${item.merit}</div>
@@ -295,33 +564,40 @@
       }).join('');
     }
 
+    // ==================== QUYỀN TRỤ TRÌ ====================
+    let lastTargetsKey = '';
     function refreshAbbotButtonAndUsers() {
       const me = myId && players[myId];
       const amIAbbot = Boolean(me && me.isAbbot);
       document.getElementById('abbotPanelBtn').classList.toggle('hidden', !amIAbbot);
-      if (!amIAbbot) {
-        document.getElementById('abbotModal').classList.add('hidden');
-      }
+      if (!amIAbbot) document.getElementById('abbotModal').classList.add('hidden');
+      if (me) document.getElementById('abbotCurrentName').textContent = me.displayName || me.username;
+
+      const targets = Object.values(players).filter((p) => p.username !== myUsername);
+      const key = targets.map((t) => `${t.username}|${t.displayName}|${t.title}`).join(',');
+      if (key === lastTargetsKey) return;
+      lastTargetsKey = key;
 
       const select = document.getElementById('abbotTargetUser');
       const currentVal = select.value;
-      const targets = Object.values(players).filter((p) => p.username !== myUsername);
       select.innerHTML = targets.length
-        ? targets.map((t) => `<option value="${t.username}">${t.displayName} (${t.title})</option>`).join('')
+        ? targets.map((t) => `<option value="${escapeHtml(t.username)}">${escapeHtml(t.displayName)} (${escapeHtml(t.title)})</option>`).join('')
         : '<option value="">-- Không có người chơi khác online --</option>';
-      if (currentVal && targets.some((t) => t.username === currentVal)) {
-        select.value = currentVal;
-      }
+      if (currentVal && targets.some((t) => t.username === currentVal)) select.value = currentVal;
     }
 
     function populateTrackOptions(tracks, activeTrack) {
       const sel = document.getElementById('abbotTrackSelect');
-      sel.innerHTML = tracks.map((t) => `<option value="${t.value}" ${t.value === activeTrack ? 'selected' : ''}>${t.label}</option>`).join('');
+      sel.innerHTML = tracks.map((t) => `<option value="${escapeHtml(t.value)}" ${t.value === activeTrack ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('');
     }
 
     function toggleAbbotModal() {
       const modal = document.getElementById('abbotModal');
       modal.classList.toggle('hidden');
+      if (!modal.classList.contains('hidden')) {
+        const me = players[myId];
+        document.getElementById('abbotSelfNameInput').value = (me && me.nickname) || '';
+      }
       refreshAbbotButtonAndUsers();
     }
 
@@ -329,9 +605,7 @@
       const custom = document.getElementById('abbotCustomTrack').value.trim();
       const selected = document.getElementById('abbotTrackSelect').value;
       const track = custom || selected;
-      if (track) {
-        socket.emit('abbotChangeTrack', track);
-      }
+      if (track) socket.emit('abbotChangeTrack', track);
     }
 
     function abbotApplyNickname() {
@@ -341,12 +615,51 @@
       document.getElementById('abbotNicknameInput').value = '';
     }
 
+    function abbotApplySelfName() {
+      const nickname = document.getElementById('abbotSelfNameInput').value;
+      socket.emit('abbotSetNickname', { targetUsername: myUsername, nickname });
+      showToast('👑 Đang đổi pháp danh...');
+    }
+
+    // ==================== HÀNH ĐỘNG: QUẺ / KHẤN / VỆ SINH ====================
     function requestDrawFortune() {
       socket.emit('drawNewYearFortune');
     }
 
     function closeFortuneModal() {
       document.getElementById('fortuneModal').classList.add('hidden');
+    }
+
+    function openPrayModal() {
+      const me = players[myId];
+      if (!me) return;
+      if (dist(me, buddhaStatue) > buddhaStatue.radius + 25) {
+        showToast('🪷 Hãy đi lại gần Tượng Phật trước chính điện để khấn!');
+        return;
+      }
+      const input = document.getElementById('prayWishInput');
+      input.value = '';
+      document.getElementById('prayModal').classList.remove('hidden');
+      setTimeout(() => input.focus(), 50);
+    }
+
+    function closePrayModal() {
+      document.getElementById('prayModal').classList.add('hidden');
+      document.activeElement && document.activeElement.blur();
+    }
+
+    function submitPray() {
+      const wish = document.getElementById('prayWishInput').value;
+      socket.emit('prayAtBuddha', { wish });
+      closePrayModal();
+    }
+
+    function requestUseToilet() {
+      socket.emit('useToilet');
+    }
+
+    function dist(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
     socket.on('fortuneResult', (data) => {
@@ -358,8 +671,40 @@
       document.getElementById('fortuneModal').classList.remove('hidden');
     });
 
-    socket.on('fortuneError', (msg) => alert(msg));
-    socket.on('abbotError', (msg) => alert(msg));
+    socket.on('fortuneError', showToast);
+    socket.on('abbotError', showToast);
+    socket.on('actionError', showToast);
+    socket.on('prayResult', showToast);
+    socket.on('toiletDone', showToast);
+
+    socket.on('toiletState', (st) => {
+      const prev = toiletState.occupantId;
+      setToiletState(st);
+      if (prev && players[prev]) players[prev].inToilet = false;
+      if (st.occupantId && players[st.occupantId]) players[st.occupantId].inToilet = true;
+    });
+
+    socket.on('playerPraying', (info) => {
+      const p = players[info.id];
+      if (p) {
+        // Quy đổi thời gian server → client (tránh lệch đồng hồ)
+        p.prayEnd = performance.now() + Math.max(0, info.remainingMs || 0);
+        p.prayWish = info.wish;
+      }
+    });
+
+    function setToiletState(st) {
+      toiletState = { occupantId: st.occupantId, localEnd: performance.now() + (st.remainingMs || 0) };
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 3200);
+    }
 
     socket.on('trackChanged', (info) => {
       setAudioTrack(info.track, true);
@@ -375,34 +720,51 @@
       bar.classList.remove('hidden');
     });
 
+    // ==================== LÁ ====================
     socket.on('myLeavesUpdate', (leaves) => {
       myLeaves = leaves || [];
+      pendingSweeps.clear();
     });
 
+    socket.on('sweepResult', (r) => {
+      pendingSweeps.delete(r.removedId);
+      myLeaves = myLeaves.filter((l) => l.id !== r.removedId);
+      myLeaves.push(r.newLeaf);
+      const me = players[myId];
+      if (me) {
+        me.merit = r.merit;
+        me.sweeps = r.sweeps;
+        updateTopHud(me);
+      }
+    });
+
+    // ==================== ĐỒNG BỘ ====================
     socket.on('worldSync', (data) => {
       abbotUsername = data.abbotUsername;
-      players = data.players || {};
+      mergePlayers(data.players || {});
+      if (data.toilet) setToiletState(data.toilet);
       renderLeaderboard(data.leaderboard || []);
-      if (myId && players[myId]) {
-        updateTopHud(players[myId]);
-      }
+      if (myId && players[myId]) updateTopHud(players[myId]);
       refreshAbbotButtonAndUsers();
     });
 
-    socket.on('leaderboardUpdate', (list) => {
-      renderLeaderboard(list);
-    });
+    socket.on('leaderboardUpdate', renderLeaderboard);
 
     socket.on('playerJoined', (p) => {
-      players[p.id] = p;
+      players[p.id] = Object.assign({ rx: p.x, ry: p.y }, p);
       refreshAbbotButtonAndUsers();
     });
 
-    socket.on('playerMoved', (m) => {
-      if (players[m.id]) {
-        players[m.id].x = m.x;
-        players[m.id].y = m.y;
-        players[m.id].facing = m.facing;
+    // Vị trí theo lô: [id, x, y, facing]
+    socket.on('playersMoved', (batch) => {
+      for (const [id, x, y, f] of batch) {
+        if (id === myId) continue;
+        const p = players[id];
+        if (p) {
+          p.x = x;
+          p.y = y;
+          p.facing = f === 0 ? 'left' : 'right';
+        }
       }
     });
 
@@ -411,13 +773,14 @@
       refreshAbbotButtonAndUsers();
     });
 
+    socket.on('disconnect', () => showToast('⚠️ Mất kết nối máy chủ, đang thử kết nối lại...'));
+
+    // ==================== CHAT ====================
     function toggleChat() {
       chatPanelVisible = !chatPanelVisible;
       document.getElementById('chatPanel').style.display = chatPanelVisible ? 'block' : 'none';
       document.getElementById('chatToggle').style.display = chatPanelVisible ? 'none' : 'flex';
-      if (chatPanelVisible) {
-        setTimeout(() => document.getElementById('chatInput').focus(), 80);
-      }
+      if (chatPanelVisible) setTimeout(() => document.getElementById('chatInput').focus(), 80);
     }
 
     function sendChatMessage() {
@@ -434,39 +797,84 @@
       const box = document.getElementById('chatMessages');
       const row = document.createElement('div');
       row.className = 'mb-1.5';
-      row.innerHTML = `<span class="text-yellow-400 font-bold">${msg.rankLabel} ${msg.displayName}:</span> <span>${escapeHtml(msg.message)}</span>`;
+      row.innerHTML = `<span class="text-yellow-400 font-bold">${escapeHtml(msg.rankLabel || '')} ${escapeHtml(msg.displayName || '')}:</span> <span>${escapeHtml(msg.message || '')}</span>`;
       box.appendChild(row);
+      while (box.children.length > 120) box.removeChild(box.firstChild);
       box.scrollTop = box.scrollHeight;
     }
 
     function escapeHtml(str) {
-      return str.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+      return String(str).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    // ==================== BÀN PHÍM ====================
+    function isTyping() {
+      const el = document.activeElement;
+      return el && ['INPUT', 'SELECT', 'TEXTAREA'].includes(el.tagName);
     }
 
     window.addEventListener('keydown', (e) => {
-      if (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
-      if (e.key === 'e' || e.key === 'E') {
-        if (myId) requestDrawFortune();
+      if (isTyping()) return;
+      const k = e.key.toLowerCase();
+      if (myId && !e.repeat) {
+        if (k === 'e') requestDrawFortune();
+        if (k === 'q') { e.preventDefault(); openPrayModal(); return; }
+        if (k === 'f') requestUseToilet();
       }
-      if (keys.hasOwnProperty(e.key)) keys[e.key] = true;
+      if (k in keys) {
+        keys[k] = true;
+        if (k.startsWith('arrow')) e.preventDefault();
+      }
     });
 
     window.addEventListener('keyup', (e) => {
-      if (keys.hasOwnProperty(e.key)) keys[e.key] = false;
+      const k = e.key.toLowerCase();
+      if (k in keys) keys[k] = false;
     });
 
-    function update() {
+    // Tránh kẹt phím khi chuyển tab
+    window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+    // ==================== CẬP NHẬT ====================
+    let lastSentAt = 0;
+    let lastSentX = null, lastSentY = null, lastSentFacing = null;
+
+    function sendPosition(me, force) {
+      const now = performance.now();
+      if (!force && now - lastSentAt < SEND_INTERVAL) return;
+      if (me.x === lastSentX && me.y === lastSentY && me.facing === lastSentFacing) return;
+      lastSentAt = now;
+      lastSentX = me.x; lastSentY = me.y; lastSentFacing = me.facing;
+      socket.emit('playerMove', { x: me.x, y: me.y, facing: me.facing });
+    }
+
+    let wasMoving = false;
+    function update(dt) {
       if (!myId || !players[myId]) return;
-      if (document.activeElement && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
-
       const me = players[myId];
-      const speed = 5;
-      let dx = 0, dy = 0;
 
-      if (keys.w || keys.ArrowUp) dy -= 1;
-      if (keys.s || keys.ArrowDown) dy += 1;
-      if (keys.a || keys.ArrowLeft) dx -= 1;
-      if (keys.d || keys.ArrowRight) dx += 1;
+      // Nội suy mượt cho người chơi khác
+      const k = 1 - Math.exp(-dt * 14);
+      for (const id in players) {
+        const p = players[id];
+        if (id === myId) { p.rx = p.x; p.ry = p.y; continue; }
+        if (p.rx === undefined) { p.rx = p.x; p.ry = p.y; }
+        p.rx += (p.x - p.rx) * k;
+        p.ry += (p.y - p.ry) * k;
+      }
+
+      updateContextAction(me);
+
+      if (me.inToilet || isTyping()) {
+        if (wasMoving) { sendPosition(me, true); wasMoving = false; }
+        return;
+      }
+
+      let dx = 0, dy = 0;
+      if (keys.w || keys.arrowup) dy -= 1;
+      if (keys.s || keys.arrowdown) dy += 1;
+      if (keys.a || keys.arrowleft) dx -= 1;
+      if (keys.d || keys.arrowright) dx += 1;
 
       if (joystickDir.x !== 0 || joystickDir.y !== 0) {
         dx = joystickDir.x;
@@ -475,148 +883,140 @@
 
       if (dx !== 0 || dy !== 0) {
         const len = Math.hypot(dx, dy);
-        me.x = Math.max(150, Math.min(1050, me.x + (dx / len) * speed));
-        me.y = Math.max(340, Math.min(640, me.y + (dy / len) * speed));
+        const step = SPEED * dt;
+        me.x = Math.max(WORLD.minX, Math.min(WORLD.maxX, me.x + (dx / len) * step));
+        me.y = Math.max(WORLD.minY, Math.min(WORLD.maxY, me.y + (dy / len) * step));
+        if (dx < 0) me.facing = 'left';
+        else if (dx > 0) me.facing = 'right';
+        sendPosition(me, false);
+        wasMoving = true;
 
-        socket.emit('playerMove', {
-          x: me.x,
-          y: me.y,
-          facing: dx < 0 ? 'left' : (dx > 0 ? 'right' : me.facing)
-        });
-
-        myLeaves.forEach((leaf) => {
-          if (Math.hypot(me.x - leaf.x, me.y - leaf.y) < 40) {
+        // Quét lá: ẩn lá ngay lập tức (không chờ server), gửi mỗi lá đúng 1 lần
+        let swept = false;
+        for (const leaf of myLeaves) {
+          if (pendingSweeps.has(leaf.id)) continue;
+          if (Math.hypot(me.x - leaf.x, me.y - leaf.y) < SWEEP_RADIUS) {
+            if (!swept) { sendPosition(me, true); swept = true; } // đảm bảo server có vị trí mới nhất
+            pendingSweeps.add(leaf.id);
             socket.emit('sweepLeaf', leaf.id);
           }
-        });
+        }
+      } else if (wasMoving) {
+        sendPosition(me, true); // gửi vị trí cuối khi dừng
+        wasMoving = false;
       }
     }
 
-    function renderFortuneTree() {
-      ctx.save();
-      ctx.translate(fortuneTree.x, fortuneTree.y);
-
-      // Vòng sáng khu vực hái quẻ
-      ctx.strokeStyle = 'rgba(250, 204, 21, 0.55)';
-      ctx.setLineDash([6, 6]);
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 18, fortuneTree.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Thân cây
-      ctx.fillStyle = '#5c2d16';
-      ctx.fillRect(-10, -25, 20, 45);
-
-      // Tán cây vector
-      ctx.fillStyle = '#15803d';
-      ctx.beginPath();
-      ctx.arc(0, -45, 42, 0, Math.PI * 2);
-      ctx.arc(-28, -32, 28, 0, Math.PI * 2);
-      ctx.arc(28, -32, 28, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Thẻ quẻ đỏ treo trên cành
-      const tags = [
-        { tx: -18, ty: -42, col: '#dc2626' },
-        { tx: 14, ty: -48, col: '#eab308' },
-        { tx: 2, ty: -28, col: '#dc2626' }
-      ];
-      tags.forEach((t) => {
-        ctx.fillStyle = t.col;
-        ctx.fillRect(t.tx - 4, t.ty, 8, 14);
-      });
-
-      // Nhãn Cây Quẻ
-      ctx.fillStyle = '#fde047';
-      ctx.font = 'bold 13px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.shadowColor = '#000';
-      ctx.shadowBlur = 5;
-      ctx.fillText('🎋 Cây Hái Quẻ Năm Mới', 0, -98);
-      ctx.restore();
+    // Nút hành động hiện ra khi đứng gần công trình
+    let lastContextKey = '';
+    function updateContextAction(me) {
+      let key = '';
+      if (me.inToilet) key = '';
+      else if (dist(me, buddhaStatue) <= buddhaStatue.radius + 25) key = 'pray';
+      else if (dist(me, toilet) <= toilet.radius + 20) key = 'toilet';
+      else if (dist(me, fortuneTree) <= fortuneTree.radius + 45) key = 'fortune';
+      if (key === lastContextKey) return;
+      lastContextKey = key;
+      const btn = document.getElementById('contextAction');
+      if (!key) { btn.style.display = 'none'; return; }
+      const cfg = {
+        pray: ['🙏 Thắp hương & Khấn (Q)', openPrayModal],
+        toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
+        fortune: ['🎋 Hái quẻ năm mới (E)', requestDrawFortune]
+      }[key];
+      btn.textContent = cfg[0];
+      btn.onclick = cfg[1];
+      btn.style.display = 'block';
     }
 
-    function render() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (bgImage.complete && bgImage.naturalWidth !== 0) {
-        ctx.drawImage(bgImage, 0, 0, canvas.width, canvas.height);
-      } else {
-        ctx.fillStyle = '#3b1408';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-      }
-
-      // 1. Vẽ Cây Hái Quẻ Năm Mới ở sân dưới
-      renderFortuneTree();
-
-      // 2. Vẽ lá rơi nửa dưới sân
-      myLeaves.forEach((leaf) => {
-        ctx.save();
-        ctx.translate(leaf.x, leaf.y);
-        ctx.rotate(leaf.rotation);
-        ctx.fillStyle = '#facc15';
+    // ==================== VẼ ====================
+    function drawLeaves() {
+      if (!myLeaves.length) return;
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#ca8a04';
+      ctx.lineWidth = 1;
+      for (const leaf of myLeaves) {
+        if (pendingSweeps.has(leaf.id)) continue;
+        const c = Math.cos(leaf.rotation), s = Math.sin(leaf.rotation);
+        ctx.setTransform(c, s, -s, c, leaf.x, leaf.y);
         ctx.beginPath();
         ctx.ellipse(0, 0, 12 * leaf.scale, 5.5 * leaf.scale, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#ca8a04';
         ctx.stroke();
-        ctx.restore();
-      });
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    }
 
-      // 3. Vẽ nhân vật theo cấp bậc
-      Object.values(players).forEach((p) => {
-        ctx.save();
-        ctx.translate(p.x, p.y);
+    function drawToiletOverlay(now) {
+      const occupied = toiletState.occupantId && players[toiletState.occupantId];
+      ctx.save();
+      ctx.translate(toilet.x, toilet.y);
+      ctx.fillStyle = occupied ? '#dc2626' : '#16a34a';
+      ctx.beginPath();
+      ctx.arc(24, -30, 6, 0, Math.PI * 2);
+      ctx.fill();
+      outlinedText(ctx, occupied ? '🔴 Có người' : '🟢 Trống', 0, 26, occupied ? '#fca5a5' : '#86efac', 'bold 11px sans-serif');
+      if (occupied) {
+        const secs = Math.max(0, Math.ceil((toiletState.localEnd - now) / 1000));
+        outlinedText(ctx, `💭 ${occupied.displayName || occupied.username} ... ${secs}s`, 0, -112, '#e0f2fe', 'bold 11px sans-serif');
+      }
+      ctx.restore();
+    }
 
-        if (p.outfit === 'abbot') {
-          // --- SƯ TRỤ TRÌ DUY NHẤT (Áo Cà Sa đỏ thẫm viền vàng + Vòng hào quang) ---
-          ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, -10, 23, 0, Math.PI * 2);
-          ctx.stroke();
+    function drawPlayer(p, now) {
+      if (p.inToilet) return;
+      const praying = p.prayEnd > now;
 
-          ctx.fillStyle = '#991b1b';
-          ctx.beginPath();
-          ctx.arc(0, 12, 20, 0, Math.PI * 2);
-          ctx.fill();
+      ctx.save();
+      ctx.translate(p.rx, p.ry);
 
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(0, -10, 16, 0, Math.PI * 2);
-          ctx.fill();
+      if (p.outfit === 'abbot') {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, -10, 23, 0, Math.PI * 2);
+        ctx.stroke();
 
+        ctx.fillStyle = '#991b1b';
+        ctx.beginPath();
+        ctx.arc(0, 12, 20, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, -10, 16, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (!praying) {
           ctx.strokeStyle = '#fde047';
           ctx.lineWidth = 4;
           ctx.beginPath();
           ctx.moveTo(p.facing === 'left' ? -26 : 26, -24);
           ctx.lineTo(p.facing === 'left' ? -26 : 26, 40);
           ctx.stroke();
-        } else if (p.outfit === 'saffron') {
-          // --- SƯ THẦY (Áo vàng nghệ) ---
-          ctx.fillStyle = '#b45309';
-          ctx.beginPath();
-          ctx.arc(0, 12, 18, 0, Math.PI * 2);
-          ctx.fill();
+        }
+      } else if (p.outfit === 'saffron') {
+        ctx.fillStyle = '#b45309';
+        ctx.beginPath();
+        ctx.arc(0, 12, 18, 0, Math.PI * 2);
+        ctx.fill();
 
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(0, -10, 15.5, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // --- CHÚ TIỂU (Áo nâu) ---
-          ctx.fillStyle = '#78350f';
-          ctx.beginPath();
-          ctx.arc(0, 10, 16, 0, Math.PI * 2);
-          ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, -10, 15.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#78350f';
+        ctx.beginPath();
+        ctx.arc(0, 10, 16, 0, Math.PI * 2);
+        ctx.fill();
 
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(0, -10, 15, 0, Math.PI * 2);
-          ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(0, -10, 15, 0, Math.PI * 2);
+        ctx.fill();
 
+        if (!praying) {
           ctx.strokeStyle = '#92400e';
           ctx.lineWidth = 4;
           ctx.beginPath();
@@ -624,59 +1024,122 @@
           ctx.lineTo(p.facing === 'left' ? -26 : 26, 16);
           ctx.stroke();
         }
+      }
 
-        // Tên, biệt danh & cấp bậc
+      if (praying) {
+        // Hai tay chắp + nén hương bốc khói
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.ellipse(0, 6, 5, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, -22);
+        ctx.stroke();
+        ctx.fillStyle = '#f97316';
+        ctx.beginPath();
+        ctx.arc(0, -23, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(229, 231, 235, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        const t = now / 400;
+        for (let i = 0; i <= 12; i++) {
+          const sy = -24 - i * 3;
+          const sx = Math.sin(t + i * 0.6) * (2 + i * 0.5);
+          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+        }
+        ctx.stroke();
+      }
+
+      outlinedText(ctx, p.displayName || p.username, 0, -56, '#ffffff', 'bold 12px sans-serif');
+      outlinedText(ctx, `${p.title} • ${p.merit}đ`, 0, -41, p.isAbbot ? '#fde047' : '#fbbf24', 'bold 11px sans-serif');
+
+      if (praying && p.prayWish) {
+        ctx.font = 'italic 11px sans-serif';
+        const text = `🙏 “${p.prayWish}”`;
+        const w = ctx.measureText(text).width + 16;
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        ctx.fillRect(-w / 2, -92, w, 22);
+        ctx.strokeStyle = 'rgba(251,146,60,0.8)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-w / 2, -92, w, 22);
+        ctx.fillStyle = '#fed7aa';
         ctx.textAlign = 'center';
-        ctx.shadowColor = '#000';
-        ctx.shadowBlur = 5;
-        ctx.fillStyle = '#ffffff';
-        ctx.font = 'bold 12px sans-serif';
-        ctx.fillText(p.displayName || p.username, 0, -56);
+        ctx.fillText(text, 0, -77);
+      }
 
-        ctx.fillStyle = p.isAbbot ? '#fde047' : '#fbbf24';
-        ctx.font = 'bold 11px sans-serif';
-        ctx.fillText(`${p.title} • ${p.merit}đ`, 0, -41);
-        ctx.restore();
-      });
+      ctx.restore();
     }
 
+    function render(now) {
+      ctx.drawImage(staticLayer, 0, 0);
+      drawToiletOverlay(now);
+      drawLeaves();
+
+      // Vẽ theo chiều sâu (y) để người đứng trước che người đứng sau
+      const list = Object.values(players).sort((a, b) => a.ry - b.ry);
+      for (const p of list) drawPlayer(p, now);
+    }
+
+    // ==================== JOYSTICK ====================
+    let joystickReady = false;
     function setupJoystick() {
+      if (joystickReady) return;
+      joystickReady = true;
       const base = document.getElementById('joystickBase');
       const thumb = document.getElementById('joystickThumb');
       base.style.display = 'block';
-      let active = false, startX = 0, startY = 0;
+      let active = false, startX = 0, startY = 0, touchId = null;
 
       base.addEventListener('touchstart', (e) => {
+        const t = e.changedTouches[0];
         active = true;
-        startX = e.touches[0].clientX;
-        startY = e.touches[0].clientY;
-      });
+        touchId = t.identifier;
+        const r = base.getBoundingClientRect();
+        startX = r.left + r.width / 2;
+        startY = r.top + r.height / 2;
+        e.preventDefault();
+      }, { passive: false });
+
       window.addEventListener('touchmove', (e) => {
         if (!active) return;
-        const touch = e.touches[0];
+        const touch = Array.from(e.touches).find((t) => t.identifier === touchId);
+        if (!touch) return;
         const dx = touch.clientX - startX;
         const dy = touch.clientY - startY;
-        const dist = Math.hypot(dx, dy);
+        const d = Math.hypot(dx, dy);
         const maxDist = 30;
         const angle = Math.atan2(dy, dx);
-        const moveDist = Math.min(dist, maxDist);
+        const moveDist = Math.min(d, maxDist);
         thumb.style.transform = `translate(${Math.cos(angle) * moveDist}px, ${Math.sin(angle) * moveDist}px)`;
-        joystickDir = { x: Math.cos(angle), y: Math.sin(angle) };
-      });
-      const endTouch = () => {
+        joystickDir = d < 6 ? { x: 0, y: 0 } : { x: Math.cos(angle), y: Math.sin(angle) };
+      }, { passive: true });
+
+      const endTouch = (e) => {
+        if (!active) return;
+        if (e && e.changedTouches && !Array.from(e.changedTouches).some((t) => t.identifier === touchId)) return;
         active = false;
+        touchId = null;
         thumb.style.transform = 'translate(0px, 0px)';
         joystickDir = { x: 0, y: 0 };
       };
-      window.addEventListener('touchend', endTouch);
+      window.addEventListener('touchend', endTouch, { passive: true });
+      window.addEventListener('touchcancel', endTouch, { passive: true });
     }
 
-    function gameLoop() {
-      update();
-      render();
+    // ==================== VÒNG LẶP ====================
+    let lastFrame = performance.now();
+    function gameLoop(now) {
+      const dt = Math.min(0.05, (now - lastFrame) / 1000); // giới hạn khi tab bị treo
+      lastFrame = now;
+      update(dt);
+      render(now);
       requestAnimationFrame(gameLoop);
     }
-    gameLoop();
+    requestAnimationFrame(gameLoop);
   </script>
 </body>
 </html>

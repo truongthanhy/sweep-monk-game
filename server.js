@@ -10,7 +10,7 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h' }));
 
 const SUPABASE_URL = (process.env.SUPABASE_URL || 'https://htniczhlsglanjntuyhc.supabase.co').trim();
 const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || '').trim();
@@ -58,17 +58,39 @@ const NEW_YEAR_FORTUNES = [
   }
 ];
 
-const FORTUNE_TREE = {
-  x: 930,
-  y: 390,
-  radius: 75
-};
+// ==================== BẢN ĐỒ & CÔNG TRÌNH ====================
+const WORLD = { minX: 150, maxX: 1050, minY: 340, maxY: 640 };
+
+const FORTUNE_TREE = { x: 930, y: 390, radius: 75 };
+// Tượng Phật trên bậc thềm chính điện
+const BUDDHA_STATUE = { x: 775, y: 372, radius: 70 };
+// Nhà vệ sinh góc trái dưới sân chùa
+const TOILET = { x: 222, y: 585, radius: 70 };
+
+const SWEEP_REACH = 90;          // dung sai khoảng cách khi quét (bù độ trễ mạng)
+const SWEEP_MIN_INTERVAL = 60;   // ms giữa 2 lần quét của 1 người (chống spam)
+const TOILET_DURATION = 5000;    // ms ở trong nhà vệ sinh
+const PRAY_DURATION = 4000;      // ms hiệu ứng khấn
+const PRAY_COOLDOWN = 60000;     // ms giữa 2 lần khấn được cộng công đức
+const PRAY_MERIT = 5;
+
+const MOVE_TICK_MS = 50;         // gửi vị trí theo lô 20 lần/giây
+const WORLD_SYNC_THROTTLE_MS = 300;
+const DB_FLUSH_MS = 2000;
 
 const gameState = {
   players: {}
 };
 
-// ==================== HÀM HỖ TRỢ SUPABASE & CẤP BẬC ====================
+const toiletState = { occupantId: null, until: 0, timer: null };
+
+// Cache top người dùng từ DB (bao gồm cả người offline) — làm mới định kỳ
+let dbTopRows = [];
+let currentAbbot = null;
+const dirtyPlayers = new Set();
+const movedPlayers = new Set();
+
+// ==================== HÀM HỖ TRỢ SUPABASE ====================
 async function getCurrentTrack() {
   const { data, error } = await supabase
     .from('settings')
@@ -106,82 +128,25 @@ async function getUserByUsername(rawUsername) {
   return (data && data[0]) || null;
 }
 
-async function findSoleAbbotUsername() {
+async function refreshDbTopRows() {
   const { data, error } = await supabase
     .from('users')
-    .select('username, merit, id')
+    .select('id, username, nickname, merit, sweeps')
     .order('merit', { ascending: false })
     .order('id', { ascending: true })
-    .limit(1);
-
-  if (error) {
-    console.error('Lỗi tìm Trụ Trì:', error.message);
-    return null;
-  }
-
-  const topUser = data && data[0];
-  if (topUser && Number(topUser.merit) >= 500) {
-    return String(topUser.username).toLowerCase();
-  }
-  return null;
-}
-
-function getRankInfo(userRow, abbotUsername) {
-  const isAbbot = Boolean(abbotUsername && String(userRow.username).toLowerCase() === abbotUsername);
-  if (isAbbot) {
-    return {
-      isAbbot: true,
-      rankKey: 'abbot',
-      title: '👑 Sư Trụ Trì',
-      outfit: 'abbot',
-      pointsPerSweep: 25
-    };
-  }
-  if (Number(userRow.merit) >= 200) {
-    return {
-      isAbbot: false,
-      rankKey: 'senior',
-      title: '🧘‍♂️ Sư Thầy',
-      outfit: 'saffron',
-      pointsPerSweep: 15
-    };
-  }
-  return {
-    isAbbot: false,
-    rankKey: 'novice',
-    title: '👶 Chú Tiểu',
-    outfit: 'brown',
-    pointsPerSweep: 10
-  };
-}
-
-async function getLeaderboard(abbotUsername) {
-  const { data, error } = await supabase
-    .from('users')
-    .select('username, nickname, merit, sweeps, id')
-    .order('merit', { ascending: false })
-    .order('sweeps', { ascending: false })
-    .order('id', { ascending: true })
-    .limit(15);
+    .limit(30);
 
   if (error) {
     console.error('Lỗi tải bảng xếp hạng:', error.message);
-    return [];
+    return;
   }
-
-  return (data || []).map((r, idx) => {
-    const rank = getRankInfo(r, abbotUsername);
-    return {
-      position: idx + 1,
-      username: r.username,
-      nickname: r.nickname || '',
-      displayName: r.nickname ? `${r.nickname} (${r.username})` : r.username,
-      merit: Number(r.merit) || 0,
-      sweeps: Number(r.sweeps) || 0,
-      title: rank.title,
-      isAbbot: rank.isAbbot
-    };
-  });
+  dbTopRows = (data || []).map((r) => ({
+    id: Number(r.id),
+    username: r.username,
+    nickname: r.nickname || '',
+    merit: Number(r.merit) || 0,
+    sweeps: Number(r.sweeps) || 0
+  }));
 }
 
 async function getRecentChatMessages() {
@@ -222,47 +187,234 @@ function listAvailableTracks() {
   return tracks;
 }
 
+// ==================== CẤP BẬC (TÍNH TRONG BỘ NHỚ) ====================
+function getRankInfo(userRow, abbotUsername) {
+  const isAbbot = Boolean(abbotUsername && String(userRow.username).toLowerCase() === abbotUsername);
+  if (isAbbot) {
+    return { isAbbot: true, rankKey: 'abbot', title: '👑 Sư Trụ Trì', outfit: 'abbot', pointsPerSweep: 25 };
+  }
+  if (Number(userRow.merit) >= 200) {
+    return { isAbbot: false, rankKey: 'senior', title: '🧘‍♂️ Sư Thầy', outfit: 'saffron', pointsPerSweep: 15 };
+  }
+  return { isAbbot: false, rankKey: 'novice', title: '👶 Chú Tiểu', outfit: 'brown', pointsPerSweep: 10 };
+}
+
+function makeDisplayName(nickname, username) {
+  return nickname ? `${nickname} (${username})` : username;
+}
+
+// Gộp cache DB + dữ liệu trực tuyến (luôn mới nhất) để tính bảng xếp hạng & Trụ Trì
+function computeStandings() {
+  const byName = new Map();
+  for (const r of dbTopRows) byName.set(r.username.toLowerCase(), { ...r });
+  for (const p of Object.values(gameState.players)) {
+    byName.set(p.username.toLowerCase(), {
+      id: p.dbId, username: p.username, nickname: p.nickname, merit: p.merit, sweeps: p.sweeps
+    });
+  }
+  const all = [...byName.values()];
+
+  // Trụ Trì: công đức cao nhất (hòa thì id nhỏ hơn), phải ≥ 500
+  let top = null;
+  for (const r of all) {
+    if (!top || r.merit > top.merit || (r.merit === top.merit && r.id < top.id)) top = r;
+  }
+  const abbotUsername = top && top.merit >= 500 ? top.username.toLowerCase() : null;
+
+  all.sort((a, b) => b.merit - a.merit || b.sweeps - a.sweeps || a.id - b.id);
+  const leaderboard = all.slice(0, 15).map((r, idx) => {
+    const rank = getRankInfo(r, abbotUsername);
+    return {
+      position: idx + 1,
+      username: r.username,
+      nickname: r.nickname || '',
+      displayName: makeDisplayName(r.nickname, r.username),
+      merit: r.merit,
+      sweeps: r.sweeps,
+      title: rank.title,
+      isAbbot: rank.isAbbot
+    };
+  });
+
+  return { abbotUsername, leaderboard };
+}
+
+function applyRank(p, abbotUsername) {
+  const rank = getRankInfo(p, abbotUsername);
+  p.title = rank.title;
+  p.outfit = rank.outfit;
+  p.isAbbot = rank.isAbbot;
+  p.pointsPerSweep = rank.pointsPerSweep;
+  p.displayName = makeDisplayName(p.nickname, p.username);
+}
+
+// Dữ liệu công khai của người chơi (không gửi mảng lá của người khác)
+function publicPlayer(p) {
+  return {
+    id: p.id,
+    username: p.username,
+    nickname: p.nickname,
+    displayName: p.displayName,
+    title: p.title,
+    outfit: p.outfit,
+    isAbbot: p.isAbbot,
+    merit: p.merit,
+    sweeps: p.sweeps,
+    x: p.x,
+    y: p.y,
+    facing: p.facing,
+    inToilet: Boolean(p.inToilet),
+    prayingUntil: p.prayingUntil || 0,
+    prayWish: p.prayWish || ''
+  };
+}
+
+function publicPlayers() {
+  const out = {};
+  for (const [sid, p] of Object.entries(gameState.players)) out[sid] = publicPlayer(p);
+  return out;
+}
+
+// ==================== ĐỒNG BỘ THẾ GIỚI (CÓ GIỚI HẠN TẦN SUẤT) ====================
+let worldSyncTimer = null;
+let lastWorldSyncAt = 0;
+
+function recomputeRanks() {
+  const standings = computeStandings();
+  for (const p of Object.values(gameState.players)) applyRank(p, standings.abbotUsername);
+
+  if (standings.abbotUsername !== currentAbbot) {
+    currentAbbot = standings.abbotUsername;
+    if (currentAbbot) {
+      const top = standings.leaderboard.find((r) => r.username.toLowerCase() === currentAbbot);
+      io.emit('systemNotice', `🔔 Ngôi Sư Trụ Trì duy nhất đã thuộc về "${top ? top.displayName : currentAbbot}" với ${top ? top.merit : ''} công đức!`);
+    }
+  }
+  return standings;
+}
+
+function broadcastWorldSyncNow() {
+  worldSyncTimer = null;
+  lastWorldSyncAt = Date.now();
+  const standings = recomputeRanks();
+  io.emit('worldSync', {
+    abbotUsername: standings.abbotUsername,
+    leaderboard: standings.leaderboard,
+    players: publicPlayers(),
+    toilet: toiletPayload()
+  });
+}
+
+function scheduleWorldSync() {
+  if (worldSyncTimer) return;
+  const wait = Math.max(0, WORLD_SYNC_THROTTLE_MS - (Date.now() - lastWorldSyncAt));
+  worldSyncTimer = setTimeout(broadcastWorldSyncNow, wait);
+}
+
+// ==================== GHI DB THEO LÔ ====================
+async function flushPlayer(p) {
+  const { error } = await supabase
+    .from('users')
+    .update({ merit: p.merit, sweeps: p.sweeps })
+    .eq('id', p.dbId);
+  if (error) {
+    console.error(`Lỗi lưu công đức ${p.username}:`, error.message);
+    return false;
+  }
+  return true;
+}
+
+let flushing = false;
+async function flushDirtyPlayers() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    const ids = [...dirtyPlayers];
+    dirtyPlayers.clear();
+    if (ids.length) {
+      await Promise.all(ids.map(async (sid) => {
+        const p = gameState.players[sid];
+        if (p && !(await flushPlayer(p))) dirtyPlayers.add(sid);
+      }));
+      await refreshDbTopRows();
+    }
+  } catch (err) {
+    console.error('Lỗi flush DB:', err);
+  } finally {
+    flushing = false;
+  }
+}
+
+setInterval(flushDirtyPlayers, DB_FLUSH_MS);
+
+// Gửi vị trí theo lô: [id, x, y, facing(0=trái,1=phải)]
+setInterval(() => {
+  if (!movedPlayers.size) return;
+  const batch = [];
+  for (const sid of movedPlayers) {
+    const p = gameState.players[sid];
+    if (p) batch.push([sid, Math.round(p.x), Math.round(p.y), p.facing === 'left' ? 0 : 1]);
+  }
+  movedPlayers.clear();
+  if (batch.length) io.volatile.emit('playersMoved', batch);
+}, MOVE_TICK_MS);
+
+// ==================== TIỆN ÍCH ====================
 function createRandomLeaf() {
+  let x, y;
+  // Tránh rơi lá vào trong nhà vệ sinh / tượng Phật
+  for (let i = 0; i < 10; i++) {
+    x = 180 + Math.random() * 680;
+    y = 350 + Math.random() * 280;
+    if (Math.hypot(x - TOILET.x, y - TOILET.y) > 60 && Math.hypot(x - BUDDHA_STATUE.x, y - BUDDHA_STATUE.y) > 50) break;
+  }
   return {
     id: Math.random().toString(36).slice(2, 11),
-    x: 180 + Math.random() * 680,
-    y: 350 + Math.random() * 280,
+    x,
+    y,
     rotation: Math.random() * Math.PI * 2,
     scale: 0.8 + Math.random() * 0.4
   };
 }
 
-async function refreshAllRanksAndBroadcast() {
-  const abbotUsername = await findSoleAbbotUsername();
-  const leaderboard = await getLeaderboard(abbotUsername);
+function toiletPayload() {
+  return {
+    occupantId: toiletState.occupantId,
+    remainingMs: toiletState.occupantId ? Math.max(0, toiletState.until - Date.now()) : 0
+  };
+}
 
-  for (const sid of Object.keys(gameState.players)) {
-    const p = gameState.players[sid];
-    const dbUser = await getUserByUsername(p.username);
-    if (dbUser) {
-      const rank = getRankInfo(dbUser, abbotUsername);
-      p.merit = Number(dbUser.merit) || 0;
-      p.sweeps = Number(dbUser.sweeps) || 0;
-      p.nickname = dbUser.nickname || '';
-      p.displayName = p.nickname ? `${p.nickname} (${p.username})` : p.username;
-      p.title = rank.title;
-      p.outfit = rank.outfit;
-      p.isAbbot = rank.isAbbot;
-    }
+function isNear(p, spot, extra = 0) {
+  return Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.radius + extra;
+}
+
+function releaseToilet(notify = true) {
+  const sid = toiletState.occupantId;
+  if (toiletState.timer) clearTimeout(toiletState.timer);
+  toiletState.occupantId = null;
+  toiletState.until = 0;
+  toiletState.timer = null;
+  const p = sid && gameState.players[sid];
+  if (p) {
+    p.inToilet = false;
+    if (notify) io.to(sid).emit('toiletDone', '🚽 Đã đi vệ sinh xong — thân nhẹ, tâm an. Nhớ rửa tay sạch sẽ nhé! 🙏');
   }
+  io.emit('toiletState', toiletPayload());
+  scheduleWorldSync();
+}
 
-  io.emit('worldSync', {
-    abbotUsername,
-    leaderboard,
-    players: gameState.players
-  });
+function isAbbotSocket(p) {
+  return Boolean(p && currentAbbot && String(p.username).toLowerCase() === currentAbbot);
 }
 
 // ==================== XỬ LÝ SOCKET.IO ====================
 io.on('connection', (socket) => {
+  let lastSweepAt = 0;
+
   socket.on('loginUser', async (data) => {
     try {
-      const rawUsername = (data && data.username ? data.username : '').trim();
+      if (gameState.players[socket.id]) return;
+      const rawUsername = (data && data.username ? String(data.username) : '').trim();
       if (!rawUsername) {
         socket.emit('loginError', 'Vui lòng nhập tên tài khoản (username) đã tạo trên Supabase.');
         return;
@@ -282,47 +434,54 @@ io.on('connection', (socket) => {
         return;
       }
 
-      const abbotUsername = await findSoleAbbotUsername();
-      const rank = getRankInfo(dbUser, abbotUsername);
-
       const initialLeaves = [];
       for (let i = 0; i < 18; i++) initialLeaves.push(createRandomLeaf());
 
-      gameState.players[socket.id] = {
+      const p = {
         id: socket.id,
+        dbId: Number(dbUser.id),
         username: dbUser.username,
         nickname: dbUser.nickname || '',
-        displayName: dbUser.nickname ? `${dbUser.nickname} (${dbUser.username})` : dbUser.username,
-        title: rank.title,
-        outfit: rank.outfit,
-        isAbbot: rank.isAbbot,
         merit: Number(dbUser.merit) || 0,
         sweeps: Number(dbUser.sweeps) || 0,
+        lastFortuneYear: dbUser.last_fortune_year != null ? Number(dbUser.last_fortune_year) : null,
         x: 320 + Math.random() * 450,
         y: 430 + Math.random() * 170,
         facing: 'right',
-        leaves: initialLeaves
+        leaves: initialLeaves,
+        inToilet: false,
+        prayingUntil: 0,
+        prayWish: '',
+        lastPrayRewardAt: 0
       };
+      gameState.players[socket.id] = p;
 
-      const [leaderboard, currentTrack, chatMessages] = await Promise.all([
-        getLeaderboard(abbotUsername),
+      const standings = recomputeRanks();
+
+      const [currentTrack, chatMessages] = await Promise.all([
         getCurrentTrack(),
         getRecentChatMessages()
       ]);
 
+      if (!gameState.players[socket.id]) return; // đã thoát trong lúc chờ
+
       socket.emit('loginSuccess', {
         playerId: socket.id,
-        players: gameState.players,
-        leaderboard,
-        abbotUsername,
+        players: publicPlayers(),
+        myLeaves: p.leaves,
+        leaderboard: standings.leaderboard,
+        abbotUsername: standings.abbotUsername,
         currentTrack,
         availableTracks: listAvailableTracks(),
         chatMessages,
-        fortuneTree: FORTUNE_TREE
+        fortuneTree: FORTUNE_TREE,
+        buddhaStatue: BUDDHA_STATUE,
+        toilet: TOILET,
+        toiletState: toiletPayload()
       });
 
-      socket.broadcast.emit('playerJoined', gameState.players[socket.id]);
-      io.emit('leaderboardUpdate', leaderboard);
+      socket.broadcast.emit('playerJoined', publicPlayer(p));
+      scheduleWorldSync();
     } catch (err) {
       console.error('Lỗi loginUser:', err);
       socket.emit('loginError', 'Không kết nối được tới Supabase. Kiểm tra SUPABASE_URL và SUPABASE_SERVICE_ROLE_KEY.');
@@ -331,67 +490,43 @@ io.on('connection', (socket) => {
 
   socket.on('playerMove', (pos) => {
     const p = gameState.players[socket.id];
-    if (!p) return;
-    p.facing = pos.x < p.x ? 'left' : (pos.x > p.x ? 'right' : p.facing);
-    p.x = Math.max(150, Math.min(1050, pos.x));
-    p.y = Math.max(340, Math.min(640, pos.y));
-    socket.broadcast.emit('playerMoved', {
-      id: socket.id,
-      x: p.x,
-      y: p.y,
-      facing: p.facing
-    });
+    if (!p || p.inToilet || !pos) return;
+    const nx = Number(pos.x);
+    const ny = Number(pos.y);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+    p.facing = pos.facing === 'left' ? 'left' : (pos.facing === 'right' ? 'right' : p.facing);
+    p.x = Math.max(WORLD.minX, Math.min(WORLD.maxX, nx));
+    p.y = Math.max(WORLD.minY, Math.min(WORLD.maxY, ny));
+    movedPlayers.add(socket.id);
   });
 
-  socket.on('sweepLeaf', async (leafId) => {
-    try {
-      const p = gameState.players[socket.id];
-      if (!p) return;
+  // Quét lá: xử lý hoàn toàn trong bộ nhớ, ghi DB theo lô mỗi 2 giây
+  socket.on('sweepLeaf', (leafId) => {
+    const p = gameState.players[socket.id];
+    if (!p || p.inToilet) return;
 
-      const leafIndex = p.leaves.findIndex((l) => l.id === leafId);
-      if (leafIndex === -1) return;
+    const leafIndex = p.leaves.findIndex((l) => l.id === leafId);
+    if (leafIndex === -1) return;
 
-      p.leaves.splice(leafIndex, 1);
-      p.leaves.push(createRandomLeaf());
-
-      const dbUser = await getUserByUsername(p.username);
-      if (!dbUser) return;
-
-      const abbotBefore = await findSoleAbbotUsername();
-      const rankBefore = getRankInfo(dbUser, abbotBefore);
-
-      const newMerit = (Number(dbUser.merit) || 0) + rankBefore.pointsPerSweep;
-      const newSweeps = (Number(dbUser.sweeps) || 0) + 1;
-
-      const { error: updateErr } = await supabase
-        .from('users')
-        .update({ merit: newMerit, sweeps: newSweeps })
-        .eq('id', dbUser.id);
-
-      if (updateErr) {
-        console.error('Lỗi cập nhật điểm quét lá:', updateErr.message);
-        return;
-      }
-
-      const abbotAfter = await findSoleAbbotUsername();
-      const rankAfter = getRankInfo({ ...dbUser, merit: newMerit }, abbotAfter);
-
-      p.merit = newMerit;
-      p.sweeps = newSweeps;
-      p.title = rankAfter.title;
-      p.outfit = rankAfter.outfit;
-      p.isAbbot = rankAfter.isAbbot;
-
+    const now = Date.now();
+    const leaf = p.leaves[leafIndex];
+    if (now - lastSweepAt < SWEEP_MIN_INTERVAL || Math.hypot(p.x - leaf.x, p.y - leaf.y) > SWEEP_REACH) {
+      // Từ chối → trả lại danh sách lá để client khôi phục
       socket.emit('myLeavesUpdate', p.leaves);
-
-      if (abbotBefore !== abbotAfter && abbotAfter) {
-        io.emit('systemNotice', `🔔 Ngôi Sư Trụ Trì duy nhất đã thuộc về "${abbotAfter}" với ${newMerit} công đức!`);
-      }
-
-      await refreshAllRanksAndBroadcast();
-    } catch (err) {
-      console.error('Lỗi sweepLeaf:', err);
+      return;
     }
+    lastSweepAt = now;
+
+    const newLeaf = createRandomLeaf();
+    p.leaves.splice(leafIndex, 1);
+    p.leaves.push(newLeaf);
+
+    p.merit += p.pointsPerSweep || 10;
+    p.sweeps += 1;
+    dirtyPlayers.add(socket.id);
+
+    socket.emit('sweepResult', { removedId: leafId, newLeaf, merit: p.merit, sweeps: p.sweeps });
+    scheduleWorldSync();
   });
 
   socket.on('drawNewYearFortune', async () => {
@@ -399,57 +534,111 @@ io.on('connection', (socket) => {
       const p = gameState.players[socket.id];
       if (!p) return;
 
-      const dist = Math.hypot(p.x - FORTUNE_TREE.x, p.y - FORTUNE_TREE.y);
-      if (dist > FORTUNE_TREE.radius + 45) {
+      if (!isNear(p, FORTUNE_TREE, 45)) {
         socket.emit('fortuneError', 'Hãy di chuyển lại gần Cây Hái Quẻ Năm Mới để gieo quẻ!');
         return;
       }
 
-      const dbUser = await getUserByUsername(p.username);
-      if (!dbUser) return;
-
       const currentYear = new Date().getFullYear();
-      if (Number(dbUser.last_fortune_year) === currentYear) {
+      if (p.lastFortuneYear === currentYear) {
         socket.emit('fortuneError', `Năm ${currentYear} bạn đã gieo quẻ rồi.`);
         return;
       }
+      p.lastFortuneYear = currentYear; // khóa ngay để tránh bấm 2 lần
 
       const picked = NEW_YEAR_FORTUNES[Math.floor(Math.random() * NEW_YEAR_FORTUNES.length)];
-      const updatedMerit = (Number(dbUser.merit) || 0) + picked.bonusMerit;
 
       const { error: fortuneErr } = await supabase
         .from('users')
-        .update({ merit: updatedMerit, last_fortune_year: currentYear })
-        .eq('id', dbUser.id);
+        .update({ last_fortune_year: currentYear })
+        .eq('id', p.dbId);
 
       if (fortuneErr) {
+        p.lastFortuneYear = null;
         socket.emit('fortuneError', 'Không thể lưu quẻ lên Supabase.');
         return;
       }
 
+      // Công đức cộng trong bộ nhớ, được ghi DB ở lần flush kế tiếp
+      p.merit += picked.bonusMerit;
+      dirtyPlayers.add(socket.id);
+
       socket.emit('fortuneResult', {
         year: currentYear,
         fortune: picked,
-        newMerit: updatedMerit
+        newMerit: p.merit
       });
 
       io.emit('systemNotice', `🎋 ${p.displayName} vừa hái được "${picked.title}" (+${picked.bonusMerit} công đức)!`);
-      await refreshAllRanksAndBroadcast();
+      scheduleWorldSync();
     } catch (err) {
       console.error('Lỗi drawNewYearFortune:', err);
     }
   });
 
+  // 🚽 Đi vệ sinh
+  socket.on('useToilet', () => {
+    const p = gameState.players[socket.id];
+    if (!p) return;
+    if (p.inToilet) return;
+    if (!isNear(p, TOILET, 20)) {
+      socket.emit('actionError', 'Hãy đi lại gần Nhà Vệ Sinh (góc trái dưới sân chùa) để sử dụng!');
+      return;
+    }
+    if (toiletState.occupantId && gameState.players[toiletState.occupantId]) {
+      const secs = Math.max(1, Math.ceil((toiletState.until - Date.now()) / 1000));
+      socket.emit('actionError', `🚻 Nhà vệ sinh đang có người, vui lòng chờ khoảng ${secs} giây.`);
+      return;
+    }
+
+    p.inToilet = true;
+    toiletState.occupantId = socket.id;
+    toiletState.until = Date.now() + TOILET_DURATION;
+    toiletState.timer = setTimeout(() => releaseToilet(true), TOILET_DURATION);
+
+    io.emit('toiletState', toiletPayload());
+    scheduleWorldSync();
+  });
+
+  // 🙏 Khấn trước tượng Phật
+  socket.on('prayAtBuddha', (payload) => {
+    const p = gameState.players[socket.id];
+    if (!p || p.inToilet) return;
+    if (!isNear(p, BUDDHA_STATUE, 25)) {
+      socket.emit('actionError', 'Hãy đi lại gần Tượng Phật trước chính điện để khấn!');
+      return;
+    }
+    const now = Date.now();
+    if (p.prayingUntil > now) return;
+
+    const wish = (payload && payload.wish ? String(payload.wish) : '').trim().slice(0, 80);
+    const rewarded = now - p.lastPrayRewardAt >= PRAY_COOLDOWN;
+
+    p.prayingUntil = now + PRAY_DURATION;
+    p.prayWish = wish;
+    if (rewarded) {
+      p.lastPrayRewardAt = now;
+      p.merit += PRAY_MERIT;
+      dirtyPlayers.add(socket.id);
+    }
+
+    io.emit('playerPraying', { id: socket.id, remainingMs: PRAY_DURATION, wish });
+    socket.emit('prayResult', rewarded
+      ? `🙏 Nam Mô A Di Đà Phật. Lời khấn đã được ghi nhận (+${PRAY_MERIT} công đức).`
+      : `🙏 Nam Mô A Di Đà Phật. (Công đức khấn chỉ được cộng mỗi ${PRAY_COOLDOWN / 1000} giây một lần.)`);
+    if (wish) io.emit('systemNotice', `🙏 ${p.displayName} thành tâm khấn trước Tượng Phật: “${wish}”`);
+    scheduleWorldSync();
+  });
+
   socket.on('abbotChangeTrack', async (trackValue) => {
     try {
       const p = gameState.players[socket.id];
-      const abbotUsername = await findSoleAbbotUsername();
-      if (!p || !abbotUsername || String(p.username).toLowerCase() !== abbotUsername) {
+      if (!isAbbotSocket(p)) {
         socket.emit('abbotError', 'Chỉ Sư Trụ Trì duy nhất mới có quyền chọn bài nhạc.');
         return;
       }
 
-      const cleanTrack = (trackValue || '').trim();
+      const cleanTrack = (trackValue ? String(trackValue) : '').trim();
       if (!cleanTrack) return;
 
       await setCurrentTrack(cleanTrack);
@@ -464,24 +653,25 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Trụ Trì đặt biệt danh cho người khác HOẶC cho chính mình
   socket.on('abbotSetNickname', async (payload) => {
     try {
       const p = gameState.players[socket.id];
-      const abbotUsername = await findSoleAbbotUsername();
-      if (!p || !abbotUsername || String(p.username).toLowerCase() !== abbotUsername) {
+      if (!isAbbotSocket(p)) {
         socket.emit('abbotError', 'Chỉ Sư Trụ Trì duy nhất mới có quyền đặt biệt danh.');
         return;
       }
 
-      const targetUsername = (payload && payload.targetUsername ? payload.targetUsername : '').trim();
-      const newNickname = (payload && payload.nickname ? payload.nickname : '').trim().slice(0, 30);
+      const targetUsername = (payload && payload.targetUsername ? String(payload.targetUsername) : '').trim();
+      const newNickname = (payload && payload.nickname ? String(payload.nickname) : '').trim().slice(0, 30);
 
       if (!targetUsername) {
         socket.emit('abbotError', 'Vui lòng chọn người chơi cần đặt biệt danh.');
         return;
       }
 
-      const targetDb = await getUserByUsername(targetUsername);
+      const isSelf = targetUsername.toLowerCase() === p.username.toLowerCase();
+      const targetDb = isSelf ? { id: p.dbId, username: p.username } : await getUserByUsername(targetUsername);
       if (!targetDb) {
         socket.emit('abbotError', `Không tìm thấy người chơi "${targetUsername}" trên Supabase.`);
         return;
@@ -497,8 +687,21 @@ io.on('connection', (socket) => {
         return;
       }
 
-      io.emit('systemNotice', `🏷️ Sư Trụ Trì đã đặt biệt danh "${newNickname || '(Xóa biệt danh)'}" cho ${targetDb.username}.`);
-      await refreshAllRanksAndBroadcast();
+      // Cập nhật bộ nhớ (người online + cache bảng xếp hạng)
+      const key = String(targetDb.username).toLowerCase();
+      for (const op of Object.values(gameState.players)) {
+        if (op.username.toLowerCase() === key) op.nickname = newNickname;
+      }
+      for (const r of dbTopRows) {
+        if (r.username.toLowerCase() === key) r.nickname = newNickname;
+      }
+
+      if (isSelf) {
+        io.emit('systemNotice', `👑 Sư Trụ Trì ${p.username} đã tự đổi pháp danh thành "${newNickname || '(Không biệt danh)'}".`);
+      } else {
+        io.emit('systemNotice', `🏷️ Sư Trụ Trì đã đặt biệt danh "${newNickname || '(Xóa biệt danh)'}" cho ${targetDb.username}.`);
+      }
+      scheduleWorldSync();
     } catch (err) {
       console.error('Lỗi abbotSetNickname:', err);
     }
@@ -508,7 +711,7 @@ io.on('connection', (socket) => {
     try {
       const p = gameState.players[socket.id];
       if (!p) return;
-      const text = (rawMsg || '').trim().slice(0, 150);
+      const text = (rawMsg ? String(rawMsg) : '').trim().slice(0, 150);
       if (!text) return;
 
       const now = Date.now();
@@ -540,17 +743,49 @@ io.on('connection', (socket) => {
   });
 
   socket.on('disconnect', async () => {
-    if (gameState.players[socket.id]) {
-      delete gameState.players[socket.id];
-      io.emit('playerLeft', socket.id);
-      try {
-        io.emit('leaderboardUpdate', await getLeaderboard(await findSoleAbbotUsername()));
-      } catch (err) {}
+    const p = gameState.players[socket.id];
+    if (!p) return;
+
+    if (toiletState.occupantId === socket.id) releaseToilet(false);
+    dirtyPlayers.delete(socket.id);
+    movedPlayers.delete(socket.id);
+
+    // Cập nhật cache trước khi xóa để bảng xếp hạng không bị "mất" người vừa thoát
+    const key = p.username.toLowerCase();
+    const cached = dbTopRows.find((r) => r.username.toLowerCase() === key);
+    if (cached) {
+      cached.merit = p.merit;
+      cached.sweeps = p.sweeps;
+      cached.nickname = p.nickname;
+    } else {
+      dbTopRows.push({ id: p.dbId, username: p.username, nickname: p.nickname, merit: p.merit, sweeps: p.sweeps });
+    }
+
+    delete gameState.players[socket.id];
+    io.emit('playerLeft', socket.id);
+    scheduleWorldSync();
+
+    try {
+      await flushPlayer(p);
+    } catch (err) {
+      console.error('Lỗi lưu khi thoát:', err);
     }
   });
 });
 
+// Lưu dữ liệu trước khi tắt server
+async function shutdown() {
+  for (const sid of Object.keys(gameState.players)) dirtyPlayers.add(sid);
+  await flushDirtyPlayers();
+  process.exit(0);
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
 const PORT = process.env.PORT || 10000;
-server.listen(PORT, () => {
-  console.log(`🛕 Thiền Viện Tự Tâm (Supabase SDK) chạy tại cổng ${PORT} — ${SUPABASE_URL}`);
+refreshDbTopRows().finally(() => {
+  currentAbbot = computeStandings().abbotUsername;
+  server.listen(PORT, () => {
+    console.log(`🛕 Thiền Viện Tự Tâm (Supabase SDK) chạy tại cổng ${PORT} — ${SUPABASE_URL}`);
+  });
 });

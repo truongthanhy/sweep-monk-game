@@ -5,6 +5,7 @@ const { Server } = require('socket.io');
 const path = require('path');
 const fs = require('fs');
 const { createClient } = require('@supabase/supabase-js');
+const { hashPassword, verifyPassword } = require('./password');
 
 const app = express();
 const server = http.createServer(app);
@@ -69,7 +70,16 @@ const TOILET = { x: 222, y: 585, radius: 70 };
 
 const SWEEP_REACH = 90;          // dung sai khoảng cách khi quét (bù độ trễ mạng)
 const SWEEP_MIN_INTERVAL = 60;   // ms giữa 2 lần quét của 1 người (chống spam)
-const TOILET_DURATION = 5000;    // ms ở trong nhà vệ sinh
+const TOILET_CAPACITY = 2;        // tối đa 2 người trong nhà vệ sinh
+const TOILET_MAX_STAY = 120000;   // ms — tự mời ra sau 2 phút (trừ khi đang PK)
+const PK_RESPOND_MS = 20000;      // ms để đối thủ chấp nhận lời thách đấu
+const PK_CHOOSE_MS = 15000;       // ms để chọn kéo/búa/bao
+const PK_MIN_WAGER = 1;
+const PK_MAX_WAGER = 500000;
+const PK_COOLDOWN_MS = 3000;      // chống spam thách đấu
+const MIN_PASSWORD_LEN = 4;
+const LOGIN_MAX_FAILS = 5;        // sai mật khẩu 5 lần → khóa tạm
+const LOGIN_LOCK_MS = 60000;
 const PRAY_DURATION = 4000;      // ms hiệu ứng khấn
 const PRAY_COOLDOWN = 60000;     // ms giữa 2 lần khấn được cộng công đức
 const PRAY_MERIT = 5;
@@ -82,7 +92,12 @@ const gameState = {
   players: {}
 };
 
-const toiletState = { occupantId: null, until: 0, timer: null };
+// Nhà vệ sinh: sid → timer tự mời ra
+const toiletOccupants = new Map();
+// Trận PK kéo búa bao hiện tại (chỉ 1 trận vì WC tối đa 2 người)
+let pkMatch = null;
+// Đếm số lần sai mật khẩu theo username
+const loginFails = new Map();
 
 // Cache top người dùng từ DB (bao gồm cả người offline) — làm mới định kỳ
 let dbTopRows = [];
@@ -378,29 +393,140 @@ function createRandomLeaf() {
 }
 
 function toiletPayload() {
-  return {
-    occupantId: toiletState.occupantId,
-    remainingMs: toiletState.occupantId ? Math.max(0, toiletState.until - Date.now()) : 0
-  };
+  return { occupants: [...toiletOccupants.keys()], capacity: TOILET_CAPACITY };
 }
 
 function isNear(p, spot, extra = 0) {
   return Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.radius + extra;
 }
 
-function releaseToilet(notify = true) {
-  const sid = toiletState.occupantId;
-  if (toiletState.timer) clearTimeout(toiletState.timer);
-  toiletState.occupantId = null;
-  toiletState.until = 0;
-  toiletState.timer = null;
-  const p = sid && gameState.players[sid];
+function armToiletKick(sid) {
+  clearTimeout(toiletOccupants.get(sid));
+  toiletOccupants.set(sid, setTimeout(() => {
+    if (pkMatch && (pkMatch.a === sid || pkMatch.b === sid)) {
+      armToiletKick(sid); // đang PK thì cho ở lại
+      return;
+    }
+    leaveToilet(sid, '⏰ Bạn đã ở trong nhà vệ sinh quá lâu, mời ra ngoài cho người khác dùng nhé!');
+  }, TOILET_MAX_STAY));
+}
+
+function leaveToilet(sid, message) {
+  if (!toiletOccupants.has(sid)) return;
+  clearTimeout(toiletOccupants.get(sid));
+  toiletOccupants.delete(sid);
+  if (pkMatch && (pkMatch.a === sid || pkMatch.b === sid)) pkPlayerLeft(sid);
+  const p = gameState.players[sid];
   if (p) {
     p.inToilet = false;
-    if (notify) io.to(sid).emit('toiletDone', '🚽 Đã đi vệ sinh xong — thân nhẹ, tâm an. Nhớ rửa tay sạch sẽ nhé! 🙏');
+    if (message) io.to(sid).emit('toiletDone', message);
   }
   io.emit('toiletState', toiletPayload());
   scheduleWorldSync();
+}
+
+// ==================== PK KÉO BÚA BAO TRONG NHÀ VỆ SINH ====================
+const RPS_LABEL = { rock: '✊ Búa', paper: '✋ Bao', scissors: '✌️ Kéo' };
+const RPS_BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
+
+function pkName(sid) {
+  const p = gameState.players[sid];
+  return p ? p.displayName : 'Người chơi đã thoát';
+}
+
+function pkEmitState() {
+  const m = pkMatch;
+  if (!m) return;
+  const base = {
+    matchId: m.id,
+    state: m.state,
+    challengerId: m.a,
+    opponentId: m.b,
+    challengerName: pkName(m.a),
+    opponentName: pkName(m.b),
+    wager: m.wager,
+    remainingMs: Math.max(0, m.deadline - Date.now())
+  };
+  io.to(m.a).emit('pkState', { ...base, myChoice: m.choices[m.a] || null, opponentChosen: Boolean(m.choices[m.b]) });
+  io.to(m.b).emit('pkState', { ...base, myChoice: m.choices[m.b] || null, opponentChosen: Boolean(m.choices[m.a]) });
+}
+
+function pkEnd(result) {
+  const m = pkMatch;
+  if (!m) return;
+  clearTimeout(m.timer);
+  pkMatch = null;
+  const payload = {
+    matchId: m.id,
+    challengerId: m.a,
+    opponentId: m.b,
+    challengerName: pkName(m.a),
+    opponentName: pkName(m.b),
+    choices: { [m.a]: m.choices[m.a] || null, [m.b]: m.choices[m.b] || null },
+    ...result
+  };
+  io.to(m.a).emit('pkEnded', payload);
+  io.to(m.b).emit('pkEnded', payload);
+}
+
+// Chuyển phước đức từ người thua sang người thắng (không thể âm)
+function pkTransfer(winnerId, loserId, wager) {
+  const w = gameState.players[winnerId];
+  const l = gameState.players[loserId];
+  const amount = Math.max(0, Math.min(wager, l ? l.merit : 0));
+  if (l) { l.merit -= amount; dirtyPlayers.add(loserId); }
+  if (w) { w.merit += amount; dirtyPlayers.add(winnerId); }
+  scheduleWorldSync();
+  return amount;
+}
+
+function pkFinishWithWinner(winnerId, loserId, reason) {
+  const m = pkMatch;
+  const amount = pkTransfer(winnerId, loserId, m.wager);
+  const winnerName = pkName(winnerId);
+  const loserName = pkName(loserId);
+  const extra = reason ? ` (${reason})` : '';
+  io.emit('systemNotice', `⚔️🚽 PK trong nhà vệ sinh: ${winnerName} thắng ${loserName}${extra}, ăn ${amount} phước đức!`);
+  pkEnd({ outcome: 'win', winnerId, loserId, amount, reason: reason || '' });
+}
+
+function pkResolve() {
+  const m = pkMatch;
+  const ca = m.choices[m.a];
+  const cb = m.choices[m.b];
+  if (ca === cb) {
+    io.emit('systemNotice', `⚔️🚽 PK trong nhà vệ sinh: ${pkName(m.a)} và ${pkName(m.b)} cùng ra ${RPS_LABEL[ca]} — HÒA!`);
+    pkEnd({ outcome: 'tie', winnerId: null, loserId: null, amount: 0, reason: '' });
+    return;
+  }
+  if (RPS_BEATS[ca] === cb) pkFinishWithWinner(m.a, m.b, '');
+  else pkFinishWithWinner(m.b, m.a, '');
+}
+
+function pkOnTimeout() {
+  const m = pkMatch;
+  if (!m) return;
+  if (m.state === 'pending') {
+    pkEnd({ outcome: 'cancel', amount: 0, reason: `${pkName(m.b)} không trả lời lời thách đấu.` });
+    return;
+  }
+  const aChose = Boolean(m.choices[m.a]);
+  const bChose = Boolean(m.choices[m.b]);
+  if (aChose && !bChose) pkFinishWithWinner(m.a, m.b, `${pkName(m.b)} hết giờ không ra tay`);
+  else if (bChose && !aChose) pkFinishWithWinner(m.b, m.a, `${pkName(m.a)} hết giờ không ra tay`);
+  else pkEnd({ outcome: 'cancel', amount: 0, reason: 'Cả hai đều không ra tay, trận đấu bị hủy.' });
+}
+
+// Một người rời WC / thoát game giữa trận
+function pkPlayerLeft(sid) {
+  const m = pkMatch;
+  if (!m) return;
+  const other = m.a === sid ? m.b : m.a;
+  if (m.state === 'choosing') {
+    pkFinishWithWinner(other, sid, `${pkName(sid)} bỏ chạy giữa trận`);
+  } else {
+    pkEnd({ outcome: 'cancel', amount: 0, reason: `${pkName(sid)} đã rời nhà vệ sinh.` });
+  }
 }
 
 function isAbbotSocket(p) {
@@ -415,8 +541,21 @@ io.on('connection', (socket) => {
     try {
       if (gameState.players[socket.id]) return;
       const rawUsername = (data && data.username ? String(data.username) : '').trim();
+      const password = data && typeof data.password === 'string' ? data.password : '';
       if (!rawUsername) {
         socket.emit('loginError', 'Vui lòng nhập tên tài khoản (username) đã tạo trên Supabase.');
+        return;
+      }
+      if (!password) {
+        socket.emit('loginError', 'Vui lòng nhập mật khẩu.');
+        return;
+      }
+
+      const failKey = rawUsername.toLowerCase();
+      const fail = loginFails.get(failKey);
+      if (fail && fail.lockUntil > Date.now()) {
+        const secs = Math.ceil((fail.lockUntil - Date.now()) / 1000);
+        socket.emit('loginError', `Sai mật khẩu quá nhiều lần. Vui lòng thử lại sau ${secs} giây.`);
         return;
       }
 
@@ -425,6 +564,43 @@ io.on('connection', (socket) => {
         socket.emit('loginError', `Tài khoản "${rawUsername}" chưa tồn tại trên Supabase. Hãy tạo trước trên bảng users.`);
         return;
       }
+
+      if (!Object.prototype.hasOwnProperty.call(dbUser, 'password_hash')) {
+        socket.emit('loginError', 'Cơ sở dữ liệu chưa có cột password_hash. Quản trị viên cần chạy file supabase-add-password.sql trong Supabase SQL Editor.');
+        return;
+      }
+
+      let passwordJustCreated = false;
+      if (!dbUser.password_hash) {
+        // Tài khoản cũ chưa có mật khẩu → mật khẩu nhập lần đầu sẽ trở thành mật khẩu của tài khoản
+        if (password.length < MIN_PASSWORD_LEN) {
+          socket.emit('loginError', `Tài khoản chưa có mật khẩu. Hãy nhập mật khẩu mới (ít nhất ${MIN_PASSWORD_LEN} ký tự) để tạo.`);
+          return;
+        }
+        const newHash = await hashPassword(password);
+        const { error: pwErr } = await supabase
+          .from('users')
+          .update({ password_hash: newHash })
+          .eq('id', dbUser.id)
+          .is('password_hash', null);
+        if (pwErr) {
+          socket.emit('loginError', `Không lưu được mật khẩu: ${pwErr.message}`);
+          return;
+        }
+        passwordJustCreated = true;
+      } else if (!(await verifyPassword(password, dbUser.password_hash))) {
+        const f = loginFails.get(failKey) || { count: 0, lockUntil: 0 };
+        f.count += 1;
+        if (f.count >= LOGIN_MAX_FAILS) {
+          f.count = 0;
+          f.lockUntil = Date.now() + LOGIN_LOCK_MS;
+        }
+        loginFails.set(failKey, f);
+        socket.emit('loginError', 'Sai mật khẩu.');
+        return;
+      }
+      loginFails.delete(failKey);
+      if (gameState.players[socket.id]) return;
 
       const alreadyOnline = Object.values(gameState.players).some(
         (p) => String(p.username).toLowerCase() === String(dbUser.username).toLowerCase()
@@ -477,7 +653,8 @@ io.on('connection', (socket) => {
         fortuneTree: FORTUNE_TREE,
         buddhaStatue: BUDDHA_STATUE,
         toilet: TOILET,
-        toiletState: toiletPayload()
+        toiletState: toiletPayload(),
+        passwordJustCreated
       });
 
       socket.broadcast.emit('playerJoined', publicPlayer(p));
@@ -576,28 +753,160 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 🚽 Đi vệ sinh
+  // 🚽 Vào / ra nhà vệ sinh (bấm F để bật/tắt)
   socket.on('useToilet', () => {
     const p = gameState.players[socket.id];
     if (!p) return;
-    if (p.inToilet) return;
+    if (p.inToilet) {
+      leaveToilet(socket.id, '🚽 Đã đi vệ sinh xong — thân nhẹ, tâm an. Nhớ rửa tay sạch sẽ nhé! 🙏');
+      return;
+    }
     if (!isNear(p, TOILET, 20)) {
       socket.emit('actionError', 'Hãy đi lại gần Nhà Vệ Sinh (góc trái dưới sân chùa) để sử dụng!');
       return;
     }
-    if (toiletState.occupantId && gameState.players[toiletState.occupantId]) {
-      const secs = Math.max(1, Math.ceil((toiletState.until - Date.now()) / 1000));
-      socket.emit('actionError', `🚻 Nhà vệ sinh đang có người, vui lòng chờ khoảng ${secs} giây.`);
+    if (toiletOccupants.size >= TOILET_CAPACITY) {
+      socket.emit('actionError', `🚻 Nhà vệ sinh đã đủ ${TOILET_CAPACITY} người, vui lòng chờ.`);
       return;
     }
 
     p.inToilet = true;
-    toiletState.occupantId = socket.id;
-    toiletState.until = Date.now() + TOILET_DURATION;
-    toiletState.timer = setTimeout(() => releaseToilet(true), TOILET_DURATION);
-
+    armToiletKick(socket.id);
     io.emit('toiletState', toiletPayload());
     scheduleWorldSync();
+  });
+
+  // ⚔️ Thách đấu PK kéo búa bao (chỉ khi 2 người cùng trong WC)
+  let lastPkChallengeAt = 0;
+  socket.on('pkChallenge', (payload) => {
+    const p = gameState.players[socket.id];
+    if (!p || !p.inToilet) return;
+    if (pkMatch) {
+      socket.emit('actionError', 'Đang có một trận PK diễn ra rồi.');
+      return;
+    }
+    const opponentId = [...toiletOccupants.keys()].find((id) => id !== socket.id);
+    const opp = opponentId && gameState.players[opponentId];
+    if (!opp) {
+      socket.emit('actionError', 'Chưa có ai khác trong nhà vệ sinh để PK.');
+      return;
+    }
+    const now = Date.now();
+    if (now - lastPkChallengeAt < PK_COOLDOWN_MS) return;
+
+    const wager = Math.floor(Number(payload && payload.wager));
+    if (!Number.isFinite(wager) || wager < PK_MIN_WAGER || wager > PK_MAX_WAGER) {
+      socket.emit('actionError', `Mức cược phải từ ${PK_MIN_WAGER} đến ${PK_MAX_WAGER} phước đức.`);
+      return;
+    }
+    if (p.merit < wager) {
+      socket.emit('actionError', `Bạn chỉ có ${p.merit} phước đức, không đủ để cược ${wager}.`);
+      return;
+    }
+    if (opp.merit < wager) {
+      socket.emit('actionError', `${opp.displayName} chỉ có ${opp.merit} phước đức, không đủ để nhận cược ${wager}.`);
+      return;
+    }
+
+    lastPkChallengeAt = now;
+    pkMatch = {
+      id: Math.random().toString(36).slice(2, 10),
+      a: socket.id,
+      b: opponentId,
+      wager,
+      state: 'pending',
+      choices: {},
+      deadline: now + PK_RESPOND_MS,
+      timer: setTimeout(pkOnTimeout, PK_RESPOND_MS)
+    };
+    pkEmitState();
+  });
+
+  socket.on('pkRespond', (payload) => {
+    const m = pkMatch;
+    if (!m || m.state !== 'pending' || m.b !== socket.id) return;
+    if (payload && payload.matchId !== m.id) return;
+    if (!(payload && payload.accept)) {
+      pkEnd({ outcome: 'cancel', amount: 0, reason: `${pkName(m.b)} đã từ chối lời thách đấu.` });
+      return;
+    }
+    const a = gameState.players[m.a];
+    const b = gameState.players[m.b];
+    if (!a || !b || a.merit < m.wager || b.merit < m.wager) {
+      pkEnd({ outcome: 'cancel', amount: 0, reason: 'Một bên không còn đủ phước đức để cược.' });
+      return;
+    }
+    clearTimeout(m.timer);
+    m.state = 'choosing';
+    m.deadline = Date.now() + PK_CHOOSE_MS;
+    m.timer = setTimeout(pkOnTimeout, PK_CHOOSE_MS);
+    pkEmitState();
+  });
+
+  socket.on('pkCancel', () => {
+    const m = pkMatch;
+    if (!m || m.state !== 'pending' || m.a !== socket.id) return;
+    pkEnd({ outcome: 'cancel', amount: 0, reason: `${pkName(m.a)} đã rút lại lời thách đấu.` });
+  });
+
+  socket.on('pkChoose', (payload) => {
+    const m = pkMatch;
+    if (!m || m.state !== 'choosing') return;
+    if (socket.id !== m.a && socket.id !== m.b) return;
+    if (payload && payload.matchId !== m.id) return;
+    const choice = payload && payload.choice;
+    if (!RPS_BEATS[choice] || m.choices[socket.id]) return;
+    m.choices[socket.id] = choice;
+    if (m.choices[m.a] && m.choices[m.b]) pkResolve();
+    else pkEmitState();
+  });
+
+  // 🔑 Đổi mật khẩu
+  socket.on('changePassword', async (payload) => {
+    try {
+      const p = gameState.players[socket.id];
+      if (!p) return;
+      const oldPassword = payload && typeof payload.oldPassword === 'string' ? payload.oldPassword : '';
+      const newPassword = payload && typeof payload.newPassword === 'string' ? payload.newPassword : '';
+
+      if (newPassword.length < MIN_PASSWORD_LEN || newPassword.length > 100) {
+        socket.emit('passwordResult', { ok: false, message: `Mật khẩu mới phải từ ${MIN_PASSWORD_LEN} đến 100 ký tự.` });
+        return;
+      }
+
+      const failKey = p.username.toLowerCase();
+      const fail = loginFails.get(failKey);
+      if (fail && fail.lockUntil > Date.now()) {
+        socket.emit('passwordResult', { ok: false, message: 'Nhập sai quá nhiều lần, vui lòng thử lại sau.' });
+        return;
+      }
+
+      const { data, error } = await supabase.from('users').select('password_hash').eq('id', p.dbId).maybeSingle();
+      if (error || !data) {
+        socket.emit('passwordResult', { ok: false, message: 'Không đọc được tài khoản trên Supabase.' });
+        return;
+      }
+      if (data.password_hash && !(await verifyPassword(oldPassword, data.password_hash))) {
+        const f = loginFails.get(failKey) || { count: 0, lockUntil: 0 };
+        f.count += 1;
+        if (f.count >= LOGIN_MAX_FAILS) { f.count = 0; f.lockUntil = Date.now() + LOGIN_LOCK_MS; }
+        loginFails.set(failKey, f);
+        socket.emit('passwordResult', { ok: false, message: 'Mật khẩu hiện tại không đúng.' });
+        return;
+      }
+
+      const newHash = await hashPassword(newPassword);
+      const { error: upErr } = await supabase.from('users').update({ password_hash: newHash }).eq('id', p.dbId);
+      if (upErr) {
+        socket.emit('passwordResult', { ok: false, message: `Không lưu được mật khẩu: ${upErr.message}` });
+        return;
+      }
+      loginFails.delete(failKey);
+      socket.emit('passwordResult', { ok: true, message: '🔑 Đã đổi mật khẩu thành công!' });
+    } catch (err) {
+      console.error('Lỗi changePassword:', err);
+      socket.emit('passwordResult', { ok: false, message: 'Lỗi máy chủ khi đổi mật khẩu.' });
+    }
   });
 
   // 🙏 Khấn trước tượng Phật
@@ -746,7 +1055,7 @@ io.on('connection', (socket) => {
     const p = gameState.players[socket.id];
     if (!p) return;
 
-    if (toiletState.occupantId === socket.id) releaseToilet(false);
+    leaveToilet(socket.id, null); // xử thua nếu bỏ chạy giữa trận PK
     dirtyPlayers.delete(socket.id);
     movedPlayers.delete(socket.id);
 

@@ -80,10 +80,14 @@
           <span id="uiRankBadge" class="bg-amber-800/90 text-yellow-300 px-2.5 py-0.5 rounded-full border border-yellow-500/50">👶 Chú Tiểu</span>
           <span class="text-yellow-400">✨ Công Đức: <span id="uiMerit">0</span></span>
           <span class="text-amber-200">🧹 Quét: <span id="uiSweeps">0</span></span>
+          <span id="uiWeekend" class="hidden bg-pink-600/90 text-white px-2.5 py-0.5 rounded-full border border-pink-300 animate-pulse">🎉 Cuối tuần x3 điểm quét lá</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button onclick="requestDrawFortune()" class="bg-emerald-700 hover:bg-emerald-600 text-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🎋 Hái Quẻ (E)
+          </button>
+          <button id="xmasBtn" onclick="requestXmasGift()" class="hidden bg-red-700 hover:bg-red-600 text-red-50 border border-green-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🎄 Bốc Quà (G)
           </button>
           <button onclick="openPrayModal()" class="bg-orange-700 hover:bg-orange-600 text-orange-100 border border-orange-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🙏 Khấn (Q)
@@ -258,6 +262,20 @@
     </div>
   </div>
 
+  <!-- Modal Quà Giáng Sinh -->
+  <div id="xmasModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-gradient-to-b from-green-900 via-red-950 to-black border-4 border-red-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
+      <div class="text-xs uppercase tracking-widest text-red-300 font-bold">🎄 Quà Giáng Sinh <span id="xmasYear"></span></div>
+      <div class="text-6xl">🎁</div>
+      <h3 id="xmasLabel" class="text-3xl font-black text-yellow-300"></h3>
+      <div id="xmasBonus" class="inline-block bg-yellow-500/20 border border-yellow-400 text-yellow-300 text-sm font-bold px-3 py-1 rounded-full"></div>
+      <p class="text-xs text-green-200">Merry Christmas! Chúc bạn một mùa Giáng Sinh an lành ❄️</p>
+      <div class="pt-2">
+        <button onclick="document.getElementById('xmasModal').classList.add('hidden')" class="bg-red-500 hover:bg-red-400 text-white font-black px-6 py-2 rounded-xl text-sm">Cảm ơn ông già Noel 🎅</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const socket = io({ transports: ['websocket', 'polling'] });
     const canvas = document.getElementById('gameCanvas');
@@ -282,6 +300,9 @@
     let buddhaStatue = { x: 775, y: 372, radius: 70 };
     let toilet = { x: 222, y: 585, radius: 70 };
     let toiletState = { occupants: [], capacity: 2 };
+    let xmasTree = { x: 990, y: 585, radius: 70 };
+    let xmasActive = false;
+    let xmasOpened = false;
     let chatPanelVisible = false;
     let isMusicPlaying = false;
 
@@ -317,6 +338,7 @@
       drawFortuneTree(sctx);
       drawBuddhaStatue(sctx);
       drawToiletBuilding(sctx);
+      if (xmasActive) drawXmasTree(sctx);
     }
     bgImage.onload = buildStaticLayer;
     buildStaticLayer();
@@ -482,6 +504,66 @@
       c.restore();
     }
 
+    function drawXmasTree(c) {
+      const { x, y, radius } = xmasTree;
+      c.save();
+      c.translate(x, y);
+      drawInteractionRing(c, 0, 0, radius, 'rgba(239, 68, 68, 0.6)');
+
+      // Thân cây
+      c.fillStyle = '#5c2d16';
+      c.fillRect(-7, -4, 14, 16);
+
+      // 3 tầng lá
+      c.fillStyle = '#166534';
+      [[-4, 40], [-30, 32], [-54, 24]].forEach(([ty, half]) => {
+        c.beginPath();
+        c.moveTo(-half, ty);
+        c.lineTo(0, ty - 34);
+        c.lineTo(half, ty);
+        c.closePath();
+        c.fill();
+      });
+
+      // Dây kim tuyến & quả châu
+      c.strokeStyle = '#fde047';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(-28, -10); c.lineTo(24, -20);
+      c.moveTo(-20, -36); c.lineTo(18, -44);
+      c.stroke();
+      [[-18, -12, '#ef4444'], [14, -8, '#3b82f6'], [-6, -32, '#f472b6'], [12, -38, '#ef4444'], [-10, -58, '#facc15'], [6, -62, '#3b82f6']]
+        .forEach(([bx, by, col]) => {
+          c.fillStyle = col;
+          c.beginPath();
+          c.arc(bx, by, 3.5, 0, Math.PI * 2);
+          c.fill();
+        });
+
+      // Ngôi sao trên đỉnh
+      c.fillStyle = '#facc15';
+      c.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 9 : 4;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        c.lineTo(Math.cos(a) * r, -92 + Math.sin(a) * r);
+      }
+      c.closePath();
+      c.fill();
+
+      // Hộp quà dưới gốc
+      [[-26, 4, '#dc2626'], [16, 6, '#2563eb'], [-8, 10, '#16a34a']].forEach(([gx, gy, col]) => {
+        c.fillStyle = col;
+        c.fillRect(gx, gy, 14, 11);
+        c.fillStyle = '#fde047';
+        c.fillRect(gx + 6, gy, 2, 11);
+        c.fillRect(gx, gy + 4, 14, 2);
+      });
+
+      outlinedText(c, xmasOpened ? '🎄 Cây Thông (đã nhận quà)' : '🎄 Cây Thông — Bốc Quà (G)', 0, -108, '#fca5a5', 'bold 13px sans-serif');
+      c.restore();
+    }
+
     // ==================== ĐĂNG NHẬP ====================
     function submitLogin() {
       const input = document.getElementById('loginUsername');
@@ -513,6 +595,11 @@
       buddhaStatue = data.buddhaStatue || buddhaStatue;
       toilet = data.toilet || toilet;
       if (data.toiletState) setToiletState(data.toiletState);
+      xmasTree = data.xmasTree || xmasTree;
+      xmasActive = !!data.xmasActive;
+      xmasOpened = !!data.xmasOpened;
+      document.getElementById('xmasBtn').classList.toggle('hidden', !xmasActive);
+      setWeekendBadge(data.sweepMult);
       buildStaticLayer();
 
       const me = players[myId];
@@ -750,6 +837,26 @@
       socket.emit('useToilet');
     }
 
+    function requestXmasGift() {
+      if (!xmasActive) return;
+      socket.emit('openXmasGift');
+    }
+
+    function setWeekendBadge(mult) {
+      document.getElementById('uiWeekend').classList.toggle('hidden', !(mult > 1));
+    }
+
+    socket.on('xmasGiftResult', (data) => {
+      xmasOpened = true;
+      buildStaticLayer();
+      document.getElementById('xmasYear').textContent = data.year;
+      document.getElementById('xmasLabel').textContent = data.label;
+      document.getElementById('xmasBonus').textContent = `✨ +${data.bonus} Phước Đức (Tổng: ${data.newMerit})`;
+      document.getElementById('xmasModal').classList.remove('hidden');
+      const me = players[myId];
+      if (me) { me.merit = data.newMerit; updateTopHud(me); }
+    });
+
     function dist(a, b) {
       return Math.hypot(a.x - b.x, a.y - b.y);
     }
@@ -967,6 +1074,7 @@
       pendingSweeps.delete(r.removedId);
       myLeaves = myLeaves.filter((l) => l.id !== r.removedId);
       myLeaves.push(r.newLeaf);
+      if (r.mult) setWeekendBadge(r.mult);
       const me = players[myId];
       if (me) {
         me.merit = r.merit;
@@ -1058,6 +1166,7 @@
         if (k === 'e') requestDrawFortune();
         if (k === 'q') { e.preventDefault(); openPrayModal(); return; }
         if (k === 'f') requestUseToilet();
+        if (k === 'g') requestXmasGift();
       }
       if (k in keys) {
         keys[k] = true;
@@ -1153,6 +1262,7 @@
       else if (dist(me, buddhaStatue) <= buddhaStatue.radius + 25) key = 'pray';
       else if (dist(me, toilet) <= toilet.radius + 20) key = 'toilet';
       else if (dist(me, fortuneTree) <= fortuneTree.radius + 45) key = 'fortune';
+      else if (xmasActive && !xmasOpened && dist(me, xmasTree) <= xmasTree.radius + 45) key = 'xmas';
       if (key === lastContextKey) return;
       lastContextKey = key;
       const btn = document.getElementById('contextAction');
@@ -1161,6 +1271,7 @@
         pray: ['🙏 Thắp hương & Khấn (Q)', openPrayModal],
         toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
         fortune: ['🎋 Hái quẻ năm mới (E)', requestDrawFortune],
+        xmas: ['🎁 Bốc quà Giáng Sinh (G)', requestXmasGift],
         leave: ['🚪 Ra khỏi nhà vệ sinh (F)', requestUseToilet]
       }[key];
       btn.textContent = cfg[0];

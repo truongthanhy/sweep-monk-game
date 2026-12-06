@@ -67,6 +67,21 @@ const FORTUNE_TREE = { x: 930, y: 390, radius: 75 };
 const BUDDHA_STATUE = { x: 775, y: 372, radius: 70 };
 // Nhà vệ sinh góc trái dưới sân chùa
 const TOILET = { x: 222, y: 585, radius: 70 };
+// 🎄 Cây thông Giáng Sinh góc phải dưới sân chùa
+const XMAS_TREE = { x: 990, y: 585, radius: 70 };
+
+// Quà Giáng Sinh: mỗi người bốc 1 lần mỗi năm. weight = tỉ lệ ra quà (càng lớn càng dễ trúng)
+const XMAS_GIFTS = [
+  { label: '+500 Phước Đức', add: 500, weight: 34 },
+  { label: '+1.000 Phước Đức', add: 1000, weight: 26 },
+  { label: 'x2 Phước Đức', mult: 2, weight: 18 },
+  { label: 'x3 Phước Đức', mult: 3, weight: 10 },
+  { label: '+10.000 Phước Đức', add: 10000, weight: 8 },
+  { label: 'x5 Phước Đức', mult: 5, weight: 4 }
+];
+const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +100 để người 0 điểm không bị trắng tay
+const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
+const VN_OFFSET_MS = 7 * 3600 * 1000; // giờ Việt Nam (UTC+7), server Render chạy giờ UTC
 
 const SWEEP_REACH = 90;          // dung sai khoảng cách khi quét (bù độ trễ mạng)
 const SWEEP_MIN_INTERVAL = 60;   // ms giữa 2 lần quét của 1 người (chống spam)
@@ -396,6 +411,38 @@ function toiletPayload() {
   return { occupants: [...toiletOccupants.keys()], capacity: TOILET_CAPACITY };
 }
 
+// Thời gian theo giờ Việt Nam: đọc bằng getUTC*()
+function vnDate() {
+  return new Date(Date.now() + VN_OFFSET_MS);
+}
+
+function isWeekendVN() {
+  const day = vnDate().getUTCDay();
+  return day === 0 || day === 6;
+}
+
+// Mùa Giáng Sinh: cả tháng 12. Có thể ép bật/tắt bằng biến môi trường XMAS_EVENT=on|off
+function isXmasSeason() {
+  const flag = String(process.env.XMAS_EVENT || '').toLowerCase();
+  if (flag === 'on') return true;
+  if (flag === 'off') return false;
+  return vnDate().getUTCMonth() === 11;
+}
+
+function sweepMultiplier(p) {
+  return !p.isAbbot && isWeekendVN() ? WEEKEND_SWEEP_MULT : 1;
+}
+
+function pickXmasGift() {
+  const total = XMAS_GIFTS.reduce((s, g) => s + g.weight, 0);
+  let r = Math.random() * total;
+  for (const g of XMAS_GIFTS) {
+    r -= g.weight;
+    if (r < 0) return g;
+  }
+  return XMAS_GIFTS[0];
+}
+
 function isNear(p, spot, extra = 0) {
   return Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.radius + extra;
 }
@@ -621,6 +668,8 @@ io.on('connection', (socket) => {
         merit: Number(dbUser.merit) || 0,
         sweeps: Number(dbUser.sweeps) || 0,
         lastFortuneYear: dbUser.last_fortune_year != null ? Number(dbUser.last_fortune_year) : null,
+        lastXmasGiftYear: dbUser.last_xmas_gift_year != null ? Number(dbUser.last_xmas_gift_year) : null,
+        xmasOpening: false,
         x: 320 + Math.random() * 450,
         y: 430 + Math.random() * 170,
         facing: 'right',
@@ -654,6 +703,10 @@ io.on('connection', (socket) => {
         buddhaStatue: BUDDHA_STATUE,
         toilet: TOILET,
         toiletState: toiletPayload(),
+        xmasTree: XMAS_TREE,
+        xmasActive: isXmasSeason(),
+        xmasOpened: p.lastXmasGiftYear === vnDate().getUTCFullYear(),
+        sweepMult: sweepMultiplier(p),
         passwordJustCreated
       });
 
@@ -698,11 +751,13 @@ io.on('connection', (socket) => {
     p.leaves.splice(leafIndex, 1);
     p.leaves.push(newLeaf);
 
-    p.merit += p.pointsPerSweep || 10;
+    const mult = sweepMultiplier(p); // cuối tuần x3 (trừ Sư Trụ Trì)
+    const gained = (p.pointsPerSweep || 10) * mult;
+    p.merit += gained;
     p.sweeps += 1;
     dirtyPlayers.add(socket.id);
 
-    socket.emit('sweepResult', { removedId: leafId, newLeaf, merit: p.merit, sweeps: p.sweeps });
+    socket.emit('sweepResult', { removedId: leafId, newLeaf, merit: p.merit, sweeps: p.sweeps, gained, mult });
     scheduleWorldSync();
   });
 
@@ -750,6 +805,61 @@ io.on('connection', (socket) => {
       scheduleWorldSync();
     } catch (err) {
       console.error('Lỗi drawNewYearFortune:', err);
+    }
+  });
+
+  // 🎄 Bốc quà Giáng Sinh dưới cây thông — mỗi người 1 lần mỗi năm (lưu DB)
+  socket.on('openXmasGift', async () => {
+    const p = gameState.players[socket.id];
+    if (!p || p.inToilet || p.xmasOpening) return;
+    try {
+      if (!isXmasSeason()) {
+        socket.emit('actionError', '🎄 Cây thông chỉ phát quà trong mùa Giáng Sinh (tháng 12).');
+        return;
+      }
+      if (!isNear(p, XMAS_TREE, 45)) {
+        socket.emit('actionError', '🎄 Hãy đi lại gần Cây Thông Giáng Sinh để bốc quà!');
+        return;
+      }
+      const year = vnDate().getUTCFullYear();
+      if (p.lastXmasGiftYear === year) {
+        socket.emit('actionError', `🎁 Bạn đã bốc quà Giáng Sinh ${year} rồi. Hẹn mùa Noel năm sau nhé!`);
+        return;
+      }
+
+      // Khóa trong DB trước rồi mới phát quà → không thể bốc 2 lần dù thoát ra vào lại
+      p.xmasOpening = true;
+      const { error } = await supabase
+        .from('users')
+        .update({ last_xmas_gift_year: year })
+        .eq('id', p.dbId);
+      p.xmasOpening = false;
+      if (error) {
+        console.error('Lỗi lưu quà Giáng Sinh:', error.message);
+        socket.emit('actionError', 'Không lưu được quà Giáng Sinh (đã chạy file supabase-add-xmas.sql chưa?).');
+        return;
+      }
+      p.lastXmasGiftYear = year;
+
+      const gift = pickXmasGift();
+      const bonus = gift.mult
+        ? Math.max(p.merit * (gift.mult - 1), XMAS_MULT_MIN_BONUS)
+        : gift.add;
+      p.merit += bonus;
+
+      if (gameState.players[socket.id] === p) {
+        dirtyPlayers.add(socket.id);
+      } else {
+        await flushPlayer(p); // người chơi vừa thoát trong lúc chờ DB → lưu luôn
+        return;
+      }
+
+      socket.emit('xmasGiftResult', { label: gift.label, bonus, newMerit: p.merit, year });
+      io.emit('systemNotice', `🎄 ${p.displayName} vừa bốc được quà Giáng Sinh "${gift.label}" (+${bonus} phước đức)! 🎁`);
+      scheduleWorldSync();
+    } catch (err) {
+      p.xmasOpening = false;
+      console.error('Lỗi openXmasGift:', err);
     }
   });
 

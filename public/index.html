@@ -117,10 +117,11 @@
         <div id="wcPkBox" class="space-y-1.5 border-t border-sky-800 pt-2">
           <div class="font-bold text-yellow-300">⚔️ PK Kéo Búa Bao</div>
           <div class="flex gap-1.5">
-            <input type="number" id="wcWager" min="1" max="500" value="10" class="w-20 bg-black/60 border border-amber-600 rounded-lg px-2 py-1 text-amber-100 outline-none">
+            <input type="number" id="wcWager" min="1" value="10" class="w-24 bg-black/60 border border-amber-600 rounded-lg px-2 py-1 text-amber-100 outline-none">
             <button onclick="pkChallenge()" class="flex-1 bg-red-600 hover:bg-red-500 text-white font-black rounded-lg px-2 py-1">Thách đấu</button>
           </div>
-          <div class="text-[10px] text-amber-300/70">Cược phước đức (1–500). Thắng ăn điểm của đối thủ.</div>
+          <button onclick="pkAllIn()" class="w-full bg-gradient-to-r from-orange-600 to-red-700 hover:from-orange-500 text-yellow-100 font-black rounded-lg px-2 py-1">🔥 ALL IN</button>
+          <div class="text-[10px] text-amber-300/70">Cược tùy ý (không giới hạn) hoặc All in. Thắng ăn điểm của đối thủ.</div>
         </div>
         <div id="wcPkHint" class="text-amber-200/80 italic"></div>
         <button onclick="requestUseToilet()" class="w-full bg-sky-700 hover:bg-sky-600 text-white font-bold rounded-lg py-1.5">🚪 Ra ngoài (F)</button>
@@ -303,6 +304,10 @@
     let xmasTree = { x: 990, y: 585, radius: 70 };
     let xmasActive = false;
     let xmasOpened = false;
+    // 🦌🎅 Noel thả quà: thời gian quy về performance.now() của client
+    let santaFlight = null;          // { start, dur, dir }
+    const santaGifts = new Map();    // id → { id, x, y, value, dropT, expireT, pending }
+    const SANTA_PICK_RADIUS = 45;
     let chatPanelVisible = false;
     let isMusicPlaying = false;
 
@@ -600,6 +605,9 @@
       xmasOpened = !!data.xmasOpened;
       document.getElementById('xmasBtn').classList.toggle('hidden', !xmasActive);
       setWeekendBadge(data.sweepMult);
+      santaGifts.clear();
+      santaFlight = null;
+      if (data.santa) applySantaPayload(data.santa);
       buildStaticLayer();
 
       const me = players[myId];
@@ -846,6 +854,180 @@
       document.getElementById('uiWeekend').classList.toggle('hidden', !(mult > 1));
     }
 
+    // ==================== 🦌🎅 NOEL THẢ QUÀ ====================
+    function applySantaPayload(s) {
+      const now = performance.now();
+      if (s.flight) santaFlight = { start: now - s.flight.elapsedMs, dur: s.flight.durationMs, dir: s.flight.dir };
+      for (const g of s.gifts || []) {
+        santaGifts.set(g.id, { id: g.id, x: g.x, y: g.y, value: g.value, dropT: now + g.dropInMs, expireT: now + g.expireInMs, pending: false });
+      }
+    }
+
+    socket.on('santaFlyby', applySantaPayload);
+    socket.on('santaGiftGone', (id) => santaGifts.delete(id));
+    socket.on('santaGiftTaken', (info) => santaGifts.delete(info.id));
+    socket.on('santaPickFailed', (id) => {
+      const g = santaGifts.get(id);
+      if (g) { g.pending = false; g.retryAt = performance.now() + 400; }
+    });
+    socket.on('santaGiftResult', (r) => {
+      showToast(`🎁 Bạn nhặt được quà ông già Noel: +${r.value} phước đức! 🎅`);
+      const me = players[myId];
+      if (me) { me.merit = r.newMerit; updateTopHud(me); }
+    });
+
+    function checkSantaPickup(me, now) {
+      for (const g of santaGifts.values()) {
+        if (g.pending || now < g.dropT || now < (g.retryAt || 0)) continue;
+        if (Math.hypot(me.x - g.x, me.y - g.y) < SANTA_PICK_RADIUS) {
+          g.pending = true;
+          sendPosition(me, true); // để server có vị trí mới nhất
+          socket.emit('pickSantaGift', g.id);
+        }
+      }
+    }
+
+    function drawSantaGifts(now) {
+      for (const g of santaGifts.values()) {
+        if (now > g.expireT) { santaGifts.delete(g.id); continue; }
+        if (g.pending) continue;
+        if (now < g.dropT) continue;
+        // Rơi từ trên trời xuống trong 0.7 giây đầu
+        const fall = Math.min(1, (now - g.dropT) / 700);
+        const y = g.y - (1 - fall * fall) * 260;
+        const bob = fall >= 1 ? Math.sin(now / 250 + g.x) * 2 : 0;
+        ctx.save();
+        ctx.translate(g.x, y + bob);
+        // Vòng sáng
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
+        ctx.beginPath();
+        ctx.ellipse(0, 10, 26, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Hộp quà
+        ctx.fillStyle = '#dc2626';
+        ctx.fillRect(-13, -14, 26, 24);
+        ctx.fillStyle = '#16a34a';
+        ctx.fillRect(-2.5, -14, 5, 24);
+        ctx.fillRect(-13, -4, 26, 5);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.ellipse(-6, -17, 6, 4, -0.5, 0, Math.PI * 2);
+        ctx.ellipse(6, -17, 6, 4, 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        if (fall >= 1) outlinedText(ctx, `🎁 ${g.value.toLocaleString('vi-VN')}`, 0, -26, '#fde047', 'bold 12px sans-serif');
+        ctx.restore();
+      }
+    }
+
+    function drawSanta(now) {
+      if (!santaFlight) return;
+      const t = (now - santaFlight.start) / santaFlight.dur;
+      if (t >= 1) { santaFlight = null; return; }
+      if (t < 0) return;
+      const x = santaFlight.dir === 1 ? -200 + t * (W + 400) : W + 200 - t * (W + 400);
+      const y = 120 + Math.sin(t * Math.PI * 4) * 12;
+      ctx.save();
+      ctx.translate(x, y);
+      if (santaFlight.dir === -1) ctx.scale(-1, 1); // quay đầu theo hướng bay
+
+      // Bụi sao phía sau
+      ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
+      for (let i = 1; i <= 6; i++) {
+        ctx.beginPath();
+        ctx.arc(-70 - i * 16, Math.sin(now / 120 + i) * 6, 3 - i * 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Xe trượt tuyết
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath();
+      ctx.moveTo(-60, -10);
+      ctx.lineTo(-10, -10);
+      ctx.quadraticCurveTo(0, -10, 0, 4);
+      ctx.lineTo(-56, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-64, 10);
+      ctx.lineTo(4, 10);
+      ctx.quadraticCurveTo(10, 10, 10, 4);
+      ctx.stroke();
+
+      // Ông già Noel
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.arc(-30, -18, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fcd9b6';
+      ctx.beginPath();
+      ctx.arc(-28, -33, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-28, -28, 6, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath();
+      ctx.moveTo(-36, -37);
+      ctx.lineTo(-21, -37);
+      ctx.lineTo(-34, -50);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-34, -50, 3, 0, Math.PI * 2);
+      ctx.fill();
+      // Bao quà
+      ctx.fillStyle = '#92400e';
+      ctx.beginPath();
+      ctx.arc(-50, -18, 10, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Dây cương
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -4);
+      ctx.lineTo(70, -12);
+      ctx.stroke();
+
+      // 2 con tuần lộc
+      [[40, 0], [80, -8]].forEach(([rx, ry], idx) => {
+        const leg = Math.sin(now / 90 + idx) * 5;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.fillStyle = '#92400e';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 16, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(10, -16, 6, 14);
+        ctx.beginPath();
+        ctx.ellipse(18, -18, 7, 5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#92400e';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-10, 5); ctx.lineTo(-12 - leg, 16);
+        ctx.moveTo(10, 5); ctx.lineTo(12 + leg, 16);
+        ctx.stroke();
+        ctx.strokeStyle = '#d6d3d1';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(16, -22); ctx.lineTo(12, -32); ctx.lineTo(8, -34);
+        ctx.moveTo(13, -29); ctx.lineTo(18, -34);
+        ctx.stroke();
+        // Mũi đỏ cho con dẫn đầu
+        ctx.fillStyle = idx === 1 ? '#ef4444' : '#1c1917';
+        ctx.beginPath();
+        ctx.arc(25, -18, idx === 1 ? 3 : 1.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+      ctx.restore();
+    }
+
     socket.on('xmasGiftResult', (data) => {
       xmasOpened = true;
       buildStaticLayer();
@@ -917,8 +1099,12 @@
 
     function pkChallenge() {
       const wager = parseInt(document.getElementById('wcWager').value, 10);
-      if (!wager || wager < 1 || wager > 500) { showToast('Mức cược phải từ 1 đến 500.'); return; }
+      if (!wager || wager < 1) { showToast('Mức cược tối thiểu là 1 phước đức.'); return; }
       socket.emit('pkChallenge', { wager });
+    }
+    function pkAllIn() {
+      if (!confirm('🔥 ALL IN: cược toàn bộ phước đức (tối đa bằng số điểm của người ít hơn). Chắc chắn chứ?')) return;
+      socket.emit('pkChallenge', { allIn: true });
     }
     function pkRespond(accept) { if (pk) socket.emit('pkRespond', { matchId: pk.matchId, accept }); }
     function pkCancel() { socket.emit('pkCancel'); }
@@ -1211,6 +1397,7 @@
       }
 
       updateContextAction(me);
+      if (!me.inToilet && santaGifts.size) checkSantaPickup(me, performance.now());
 
       if (me.inToilet || isTyping()) {
         if (wasMoving) { sendPosition(me, true); wasMoving = false; }
@@ -1433,10 +1620,13 @@
       ctx.drawImage(staticLayer, 0, 0);
       drawToiletOverlay(now);
       drawLeaves();
+      if (santaGifts.size) drawSantaGifts(now);
 
       // Vẽ theo chiều sâu (y) để người đứng trước che người đứng sau
       const list = Object.values(players).sort((a, b) => a.ry - b.ry);
       for (const p of list) drawPlayer(p, now);
+
+      drawSanta(now); // bay trên cùng
     }
 
     // ==================== JOYSTICK ====================

@@ -83,6 +83,18 @@ const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +10
 const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
 const VN_OFFSET_MS = 7 * 3600 * 1000; // giờ Việt Nam (UTC+7), server Render chạy giờ UTC
 
+// 🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang, thả quà ngẫu nhiên mỗi 15–20 phút (mùa Giáng Sinh)
+// Thử nghiệm: đặt biến môi trường SANTA_TEST=on để Noel bay qua mỗi 1 phút
+const SANTA_TEST = String(process.env.SANTA_TEST || '').toLowerCase() === 'on';
+const SANTA_MIN_GAP_MS = SANTA_TEST ? 60000 : 15 * 60000;
+const SANTA_MAX_GAP_MS = SANTA_TEST ? 60000 : 20 * 60000;
+const SANTA_FLY_MS = 9000;          // thời gian bay ngang màn hình
+const SANTA_GIFT_TTL = 90000;       // quà nằm trên sân tối đa 90 giây rồi biến mất
+const SANTA_GIFT_MIN = 10000;
+const SANTA_GIFT_MAX = 50000;
+const SANTA_PICK_REACH = 70;        // khoảng cách nhặt quà (có bù trễ mạng)
+const SCREEN_W = 1200;              // bề rộng canvas client (để tính lúc tuần lộc bay qua)
+
 const SWEEP_REACH = 90;          // dung sai khoảng cách khi quét (bù độ trễ mạng)
 const SWEEP_MIN_INTERVAL = 60;   // ms giữa 2 lần quét của 1 người (chống spam)
 const TOILET_CAPACITY = 2;        // tối đa 2 người trong nhà vệ sinh
@@ -90,7 +102,6 @@ const TOILET_MAX_STAY = 120000;   // ms — tự mời ra sau 2 phút (trừ khi
 const PK_RESPOND_MS = 20000;      // ms để đối thủ chấp nhận lời thách đấu
 const PK_CHOOSE_MS = 15000;       // ms để chọn kéo/búa/bao
 const PK_MIN_WAGER = 1;
-const PK_MAX_WAGER = 500000;
 const PK_COOLDOWN_MS = 3000;      // chống spam thách đấu
 const MIN_PASSWORD_LEN = 4;
 const LOGIN_MAX_FAILS = 5;        // sai mật khẩu 5 lần → khóa tạm
@@ -443,6 +454,57 @@ function pickXmasGift() {
   return XMAS_GIFTS[0];
 }
 
+// ==================== 🦌🎅 NOEL THẢ QUÀ ====================
+let santaFlight = null;            // { startAt, dir }
+const santaGifts = new Map();      // id → { id, x, y, value, dropAt, expireAt, timer }
+
+// Gửi thời gian tương đối (ms) để client không bị lệch đồng hồ
+function santaPayload() {
+  const now = Date.now();
+  const flight = santaFlight && now < santaFlight.startAt + SANTA_FLY_MS
+    ? { dir: santaFlight.dir, elapsedMs: now - santaFlight.startAt, durationMs: SANTA_FLY_MS }
+    : null;
+  const gifts = [...santaGifts.values()].map((g) => ({
+    id: g.id, x: g.x, y: g.y, value: g.value,
+    dropInMs: Math.max(0, g.dropAt - now),
+    expireInMs: Math.max(0, g.expireAt - now)
+  }));
+  return { flight, gifts };
+}
+
+function scheduleSanta() {
+  const gap = SANTA_MIN_GAP_MS + Math.random() * (SANTA_MAX_GAP_MS - SANTA_MIN_GAP_MS);
+  setTimeout(runSantaFlyby, gap);
+}
+
+function runSantaFlyby() {
+  scheduleSanta();
+  if (!isXmasSeason() || !Object.keys(gameState.players).length) return;
+
+  const now = Date.now();
+  const dir = Math.random() < 0.5 ? 1 : -1; // 1: trái → phải, -1: phải → trái
+  santaFlight = { startAt: now, dir };
+
+  const count = 2 + Math.floor(Math.random() * 2); // 2 hoặc 3 món
+  for (let i = 0; i < count; i++) {
+    const x = WORLD.minX + 40 + Math.random() * (WORLD.maxX - WORLD.minX - 80);
+    const y = WORLD.minY + 30 + Math.random() * (WORLD.maxY - WORLD.minY - 50);
+    // Xe tuần lộc bay từ -200 → SCREEN_W+200; quà rơi đúng lúc xe bay ngang vị trí x
+    const progress = dir === 1 ? (x + 200) / (SCREEN_W + 400) : (SCREEN_W + 200 - x) / (SCREEN_W + 400);
+    const dropAt = now + progress * SANTA_FLY_MS;
+    const value = Math.round((SANTA_GIFT_MIN + Math.random() * (SANTA_GIFT_MAX - SANTA_GIFT_MIN)) / 1000) * 1000;
+    const id = Math.random().toString(36).slice(2, 10);
+    const gift = { id, x: Math.round(x), y: Math.round(y), value, dropAt, expireAt: dropAt + SANTA_GIFT_TTL };
+    gift.timer = setTimeout(() => {
+      if (santaGifts.delete(id)) io.emit('santaGiftGone', id);
+    }, gift.expireAt - now);
+    santaGifts.set(id, gift);
+  }
+
+  io.emit('santaFlyby', santaPayload());
+  io.emit('systemNotice', `🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang chùa, thả xuống ${count} hộp quà (10.000–50.000 phước đức)! Nhanh chân nhặt nào! 🎁`);
+}
+
 function isNear(p, spot, extra = 0) {
   return Math.hypot(p.x - spot.x, p.y - spot.y) <= spot.radius + extra;
 }
@@ -707,6 +769,7 @@ io.on('connection', (socket) => {
         xmasActive: isXmasSeason(),
         xmasOpened: p.lastXmasGiftYear === vnDate().getUTCFullYear(),
         sweepMult: sweepMultiplier(p),
+        santa: santaPayload(),
         passwordJustCreated
       });
 
@@ -863,6 +926,30 @@ io.on('connection', (socket) => {
     }
   });
 
+  // 🎁 Nhặt quà Noel thả xuống — ai đến trước được trước
+  socket.on('pickSantaGift', (giftId) => {
+    const p = gameState.players[socket.id];
+    if (!p || p.inToilet) return;
+    const g = santaGifts.get(String(giftId));
+    if (!g) {
+      socket.emit('santaGiftGone', String(giftId));
+      return;
+    }
+    if (Date.now() < g.dropAt - 300 || Math.hypot(p.x - g.x, p.y - g.y) > SANTA_PICK_REACH) {
+      socket.emit('santaPickFailed', g.id);
+      return;
+    }
+    santaGifts.delete(g.id);
+    clearTimeout(g.timer);
+    p.merit += g.value;
+    dirtyPlayers.add(socket.id);
+
+    io.emit('santaGiftTaken', { id: g.id, by: socket.id, value: g.value });
+    socket.emit('santaGiftResult', { value: g.value, newMerit: p.merit });
+    io.emit('systemNotice', `🎁 ${p.displayName} đã nhặt được quà của ông già Noel: +${g.value} phước đức! 🎅`);
+    scheduleWorldSync();
+  });
+
   // 🚽 Vào / ra nhà vệ sinh (bấm F để bật/tắt)
   socket.on('useToilet', () => {
     const p = gameState.players[socket.id];
@@ -904,9 +991,15 @@ io.on('connection', (socket) => {
     const now = Date.now();
     if (now - lastPkChallengeAt < PK_COOLDOWN_MS) return;
 
-    const wager = Math.floor(Number(payload && payload.wager));
-    if (!Number.isFinite(wager) || wager < PK_MIN_WAGER || wager > PK_MAX_WAGER) {
-      socket.emit('actionError', `Mức cược phải từ ${PK_MIN_WAGER} đến ${PK_MAX_WAGER} phước đức.`);
+    // All in: cược toàn bộ — tối đa bằng số phước đức của người ít hơn trong 2 người
+    const allIn = Boolean(payload && payload.allIn);
+    const wager = allIn
+      ? Math.min(p.merit, opp.merit)
+      : Math.floor(Number(payload && payload.wager));
+    if (!Number.isFinite(wager) || wager < PK_MIN_WAGER) {
+      socket.emit('actionError', allIn
+        ? 'Cả hai cần có ít nhất 1 phước đức để All in.'
+        : `Mức cược tối thiểu là ${PK_MIN_WAGER} phước đức.`);
       return;
     }
     if (p.merit < wager) {
@@ -1203,8 +1296,3 @@ process.on('SIGTERM', shutdown);
 
 const PORT = process.env.PORT || 10000;
 refreshDbTopRows().finally(() => {
-  currentAbbot = computeStandings().abbotUsername;
-  server.listen(PORT, () => {
-    console.log(`🛕 Thiền Viện Tự Tâm (Supabase SDK) chạy tại cổng ${PORT} — ${SUPABASE_URL}`);
-  });
-});

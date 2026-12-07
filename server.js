@@ -1296,3 +1296,9 @@ process.on('SIGTERM', shutdown);
 
 const PORT = process.env.PORT || 10000;
 refreshDbTopRows().finally(() => {
+  currentAbbot = computeStandings().abbotUsername;
+  server.listen(PORT, () => {
+    console.log(`🛕 Thiền Viện Tự Tâm (Supabase SDK) chạy tại cổng ${PORT} — ${SUPABASE_URL}`);
+  });
+  scheduleSanta();
+});

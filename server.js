@@ -25,39 +25,118 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false }
 });
 
-// Danh sách quẻ gieo năm mới ngẫu nhiên
-const NEW_YEAR_FORTUNES = [
+// ==================== 🎋 QUẺ HẰNG NGÀY ====================
+// Mỗi người mỗi ngày có 1 quẻ cố định (tính theo username + ngày giờ VN): xem lại bao nhiêu lần cũng ra cùng quẻ,
+// chỉ lần xem đầu tiên trong ngày được cộng phước đức. weight = độ dễ ra quẻ.
+const DAILY_FORTUNES = [
   {
-    title: 'Quẻ Đại Cát — Xuân An Lạc',
-    poem: 'Gió xuân thoảng nhẹ hiên chùa,\nLòng thanh tịnh hưởng bốn mùa bình an.',
-    blessing: 'Năm mới thân tâm tự tại, vạn sự hanh thông, công đức viên mãn.',
-    bonusMerit: 50
+    level: 'Đại Cát', weight: 8, bonusMerit: 30,
+    title: 'Quẻ Đại Cát — Vạn Sự Như Ý',
+    poem: 'Mây tan trăng sáng giữa trời,\nThuyền xuôi gió thuận khắp nơi an lành.',
+    blessing: 'Hôm nay là ngày rất tốt: việc lớn việc nhỏ đều suôn sẻ, quý nhân phù trợ. Mạnh dạn làm điều mình ấp ủ.'
   },
   {
+    level: 'Thượng Cát', weight: 12, bonusMerit: 25,
     title: 'Quẻ Thượng Cát — Minh Tâm Kiến Tánh',
     poem: 'Một cành bồ đề xanh ngát,\nÁnh sáng trí tuệ soi tỏ mười phương.',
-    blessing: 'Sáng suốt trong mọi quyết định, gặp dữ hóa lành, quý nhân phù trợ.',
-    bonusMerit: 40
+    blessing: 'Đầu óc minh mẫn, quyết định sáng suốt. Ngày tốt để học hỏi, bàn bạc và lên kế hoạch.'
   },
   {
-    title: 'Quẻ Cát Lành — Phước Huệ Song Tu',
+    level: 'Thượng Cát', weight: 12, bonusMerit: 25,
+    title: 'Quẻ Thượng Cát — Tài Lộc Gõ Cửa',
+    poem: 'Nắng ấm trải vàng bậc cửa,\nTin vui gõ nhịp sớm mai.',
+    blessing: 'Có tin vui về tiền bạc hoặc công việc. Tuy vậy đừng tham, biết đủ thì phúc mới bền.'
+  },
+  {
+    level: 'Cát', weight: 16, bonusMerit: 20,
+    title: 'Quẻ Cát — Phước Huệ Song Tu',
     poem: 'Tiếng chuông ngân vang sương sớm,\nHạt giống từ bi nảy mầm sum suê.',
-    blessing: 'Gia đạo hòa thuận, phúc lộc dồi dào, làm việc gì cũng thuận lợi.',
-    bonusMerit: 35
+    blessing: 'Ngày bình an, gia đạo hòa thuận. Giúp người hôm nay, mai sau ắt được người giúp.'
   },
   {
-    title: 'Quẻ Thanh Nhàn — Vạn Sự Tùy Duyên',
+    level: 'Cát', weight: 16, bonusMerit: 20,
+    title: 'Quẻ Cát — Hữu Duyên Tương Ngộ',
+    poem: 'Bên hiên chùa gặp người quen,\nChén trà nghĩa cũ đượm thêm ân tình.',
+    blessing: 'Dễ gặp bạn tốt, được người tin tưởng. Hợp để kết nối, trò chuyện, làm việc nhóm.'
+  },
+  {
+    level: 'Trung Bình', weight: 14, bonusMerit: 15,
+    title: 'Quẻ Bình — Vạn Sự Tùy Duyên',
     poem: 'Lá rụng sân thiền không vướng,\nNước chảy khe đá vẫn trong.',
-    blessing: 'Giữ tâm bất biến giữa dòng đời vạn biến, năm mới an vui tự tại.',
-    bonusMerit: 30
+    blessing: 'Ngày bình thường, không có gì lớn. Cứ làm tròn việc của mình, giữ tâm an là được.'
   },
   {
-    title: 'Quẻ Vượng Khí — Khai Xuân Như Ý',
-    poem: 'Nắng ấm trải vàng bậc cửa,\nTin vui gõ nhịp đầu năm.',
-    blessing: 'Khởi đầu suôn sẻ, tài lộc tấn tới, sức khỏe dồi dào.',
-    bonusMerit: 45
+    level: 'Trung Bình', weight: 10, bonusMerit: 15,
+    title: 'Quẻ Bình — Chậm Mà Chắc',
+    poem: 'Rùa đi chậm vẫn tới đích,\nVội vàng chỉ khiến lỡ đường.',
+    blessing: 'Việc gì cũng nên từ từ, kiểm tra kỹ trước khi làm. Đừng nóng vội mà hỏng việc.'
+  },
+  {
+    level: 'Tiểu Hung', weight: 8, bonusMerit: 10,
+    title: 'Quẻ Tiểu Hung — Giữ Miệng Giữ Tâm',
+    poem: 'Gió lớn chớ giương buồm cao,\nLời nhiều dễ vướng lao xao thị phi.',
+    blessing: 'Dễ có hiểu lầm, tranh cãi. Nói ít nghe nhiều, nhường nhịn một chút thì mọi chuyện qua mau.'
+  },
+  {
+    level: 'Tiểu Hung', weight: 4, bonusMerit: 10,
+    title: 'Quẻ Tiểu Hung — Tránh Xa Cờ Bạc',
+    poem: 'Đỏ đen như nước trôi sông,\nBuông tay giữ của mới mong vững bền.',
+    blessing: 'Hôm nay vận may cờ bạc kém — tránh PK cược lớn trong WC! Chăm quét lá sẽ an toàn hơn.'
   }
 ];
+const LUCKY_COLORS = ['Đỏ', 'Vàng', 'Xanh lá', 'Xanh dương', 'Trắng', 'Tím', 'Cam', 'Hồng', 'Nâu', 'Đen', 'Bạc', 'Vàng kim'];
+const GOOD_THINGS = ['Quét lá sân chùa', 'Khấn trước Tượng Phật', 'Gặp gỡ bạn bè', 'Bắt đầu việc mới', 'Học điều mới', 'Giúp đỡ người khác',
+  'Dọn dẹp nhà cửa', 'Tập thể dục', 'Đọc sách', 'Ăn chay', 'Gọi điện cho gia đình', 'Ký kết, giao dịch', 'Đi chơi xa', 'Ngủ sớm'];
+const BAD_THINGS = ['Cãi vã', 'PK cược lớn trong WC', 'Chi tiêu hoang phí', 'Thức khuya', 'Nóng giận', 'Hứa hẹn vội vàng',
+  'Nói xấu người khác', 'Đi muộn', 'Ăn quá no', 'All in', 'Cho vay tiền', 'Quyết định vội'];
+
+// Sinh số ngẫu nhiên cố định theo chuỗi (cùng username + ngày → cùng quẻ)
+function seededRandom(seedText) {
+  let h = 2166136261;
+  for (let i = 0; i < seedText.length; i++) {
+    h ^= seedText.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pickDistinct(list, count, rand) {
+  const pool = [...list];
+  const out = [];
+  while (out.length < count && pool.length) out.push(pool.splice(Math.floor(rand() * pool.length), 1)[0]);
+  return out;
+}
+
+function makeDailyFortune(username, dateKey) {
+  const rand = seededRandom(`${String(username).toLowerCase()}|${dateKey}`);
+  const total = DAILY_FORTUNES.reduce((s, f) => s + f.weight, 0);
+  let r = rand() * total;
+  let picked = DAILY_FORTUNES[0];
+  for (const f of DAILY_FORTUNES) {
+    r -= f.weight;
+    if (r < 0) { picked = f; break; }
+  }
+  const good = pickDistinct(GOOD_THINGS, 2, rand);
+  const bad = pickDistinct(BAD_THINGS.filter((b) => !good.includes(b)), 2, rand);
+  return {
+    level: picked.level,
+    title: picked.title,
+    poem: picked.poem,
+    blessing: picked.blessing,
+    bonusMerit: picked.bonusMerit,
+    luckyColor: LUCKY_COLORS[Math.floor(rand() * LUCKY_COLORS.length)],
+    luckyNumber: 1 + Math.floor(rand() * 99),
+    good,
+    bad
+  };
+}
 
 // ==================== BẢN ĐỒ & CÔNG TRÌNH ====================
 const WORLD = { minX: 150, maxX: 1050, minY: 340, maxY: 640 };
@@ -427,6 +506,11 @@ function vnDate() {
   return new Date(Date.now() + VN_OFFSET_MS);
 }
 
+// Ngày hôm nay theo giờ VN, dạng "YYYY-MM-DD"
+function vnDateKey() {
+  return vnDate().toISOString().slice(0, 10);
+}
+
 function isWeekendVN() {
   const day = vnDate().getUTCDay();
   return day === 0 || day === 6;
@@ -750,7 +834,8 @@ io.on('connection', (socket) => {
         nickname: dbUser.nickname || '',
         merit: Number(dbUser.merit) || 0,
         sweeps: Number(dbUser.sweeps) || 0,
-        lastFortuneYear: dbUser.last_fortune_year != null ? Number(dbUser.last_fortune_year) : null,
+        lastFortuneDate: dbUser.last_fortune_date ? String(dbUser.last_fortune_date).slice(0, 10) : null,
+        fortuneBusy: false,
         lastXmasGiftYear: dbUser.last_xmas_gift_year != null ? Number(dbUser.last_xmas_gift_year) : null,
         xmasOpening: false,
         x: 320 + Math.random() * 450,
@@ -845,50 +930,53 @@ io.on('connection', (socket) => {
     scheduleWorldSync();
   });
 
-  socket.on('drawNewYearFortune', async () => {
+  // 🎋 Xem quẻ hôm nay — mỗi ngày 1 quẻ cố định, lần xem đầu tiên trong ngày được cộng phước đức
+  socket.on('drawDailyFortune', async () => {
+    const p = gameState.players[socket.id];
+    if (!p || p.fortuneBusy) return;
     try {
-      const p = gameState.players[socket.id];
-      if (!p) return;
-
       if (!isNear(p, FORTUNE_TREE, 45)) {
-        socket.emit('fortuneError', 'Hãy di chuyển lại gần Cây Hái Quẻ Năm Mới để gieo quẻ!');
+        socket.emit('fortuneError', 'Hãy đi lại gần Cây Hái Quẻ để xem quẻ hôm nay!');
         return;
       }
 
-      const currentYear = new Date().getFullYear();
-      if (p.lastFortuneYear === currentYear) {
-        socket.emit('fortuneError', `Năm ${currentYear} bạn đã gieo quẻ rồi.`);
+      const dateKey = vnDateKey();
+      const fortune = makeDailyFortune(p.username, dateKey);
+
+      // Đã xem hôm nay → xem lại quẻ cũ, không cộng thêm
+      if (p.lastFortuneDate === dateKey) {
+        socket.emit('fortuneResult', { date: dateKey, fortune, bonus: 0, newMerit: p.merit, repeat: true });
         return;
       }
-      p.lastFortuneYear = currentYear; // khóa ngay để tránh bấm 2 lần
 
-      const picked = NEW_YEAR_FORTUNES[Math.floor(Math.random() * NEW_YEAR_FORTUNES.length)];
-
+      p.fortuneBusy = true;
       const { error: fortuneErr } = await supabase
         .from('users')
-        .update({ last_fortune_year: currentYear })
+        .update({ last_fortune_date: dateKey })
         .eq('id', p.dbId);
+      p.fortuneBusy = false;
 
       if (fortuneErr) {
-        p.lastFortuneYear = null;
-        socket.emit('fortuneError', 'Không thể lưu quẻ lên Supabase.');
+        console.error('Lỗi lưu quẻ hôm nay:', fortuneErr.message);
+        socket.emit('fortuneError', 'Không lưu được quẻ (đã chạy file supabase-add-daily-fortune.sql chưa?).');
         return;
       }
+      p.lastFortuneDate = dateKey;
 
       // Công đức cộng trong bộ nhớ, được ghi DB ở lần flush kế tiếp
-      p.merit += picked.bonusMerit;
+      p.merit += fortune.bonusMerit;
+      if (gameState.players[socket.id] !== p) {
+        await flushPlayer(p); // vừa thoát trong lúc chờ DB → lưu luôn
+        return;
+      }
       dirtyPlayers.add(socket.id);
 
-      socket.emit('fortuneResult', {
-        year: currentYear,
-        fortune: picked,
-        newMerit: p.merit
-      });
-
-      io.emit('systemNotice', `🎋 ${p.displayName} vừa hái được "${picked.title}" (+${picked.bonusMerit} công đức)!`);
+      socket.emit('fortuneResult', { date: dateKey, fortune, bonus: fortune.bonusMerit, newMerit: p.merit, repeat: false });
+      io.emit('systemNotice', `🎋 Quẻ hôm nay của ${p.displayName}: "${fortune.title}" (+${fortune.bonusMerit} công đức)!`);
       scheduleWorldSync();
     } catch (err) {
-      console.error('Lỗi drawNewYearFortune:', err);
+      p.fortuneBusy = false;
+      console.error('Lỗi drawDailyFortune:', err);
     }
   });
 

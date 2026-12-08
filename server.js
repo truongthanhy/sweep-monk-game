@@ -83,11 +83,11 @@ const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +10
 const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
 const VN_OFFSET_MS = 7 * 3600 * 1000; // giờ Việt Nam (UTC+7), server Render chạy giờ UTC
 
-// 🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang, thả quà ngẫu nhiên mỗi 15–20 phút (mùa Giáng Sinh)
+// 🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang, thả quà mỗi ngày lúc 12h00 và 18h00 (giờ VN) ± 5 phút (mùa Giáng Sinh)
 // Thử nghiệm: đặt biến môi trường SANTA_TEST=on để Noel bay qua mỗi 1 phút
 const SANTA_TEST = String(process.env.SANTA_TEST || '').toLowerCase() === 'on';
-const SANTA_MIN_GAP_MS = SANTA_TEST ? 60000 : 15 * 60000;
-const SANTA_MAX_GAP_MS = SANTA_TEST ? 60000 : 20 * 60000;
+const SANTA_HOURS_VN = [12, 18];    // giờ bay qua mỗi ngày
+const SANTA_JITTER_MS = 5 * 60000;  // lệch ngẫu nhiên ± 5 phút
 const SANTA_FLY_MS = 9000;          // thời gian bay ngang màn hình
 const SANTA_GIFT_TTL = 90000;       // quà nằm trên sân tối đa 90 giây rồi biến mất
 const SANTA_GIFT_MIN = 10000;
@@ -472,12 +472,33 @@ function santaPayload() {
   return { flight, gifts };
 }
 
+let lastSantaSlot = null; // khung giờ đã bay (vd "2026-12-08T12") — tránh bay 2 lần trong 1 khung
+
+// Tìm khung giờ kế tiếp (12h / 18h giờ VN) chưa bay, cộng lệch ngẫu nhiên ± 5 phút
 function scheduleSanta() {
-  const gap = SANTA_MIN_GAP_MS + Math.random() * (SANTA_MAX_GAP_MS - SANTA_MIN_GAP_MS);
-  setTimeout(runSantaFlyby, gap);
+  if (SANTA_TEST) {
+    setTimeout(() => runSantaFlyby(null), 60000);
+    return;
+  }
+  const now = Date.now();
+  const vn = new Date(now + VN_OFFSET_MS);
+  const vnMidnight = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate()) - VN_OFFSET_MS;
+
+  for (let day = 0; day <= 2; day++) {
+    for (const hour of SANTA_HOURS_VN) {
+      const base = vnMidnight + day * 86400000 + hour * 3600000;
+      const slot = `${new Date(base + VN_OFFSET_MS).toISOString().slice(0, 10)}T${hour}`;
+      if (slot === lastSantaSlot || base + SANTA_JITTER_MS <= now) continue; // đã bay hoặc đã qua khung
+      const target = Math.max(now + 1000, base + (Math.random() * 2 - 1) * SANTA_JITTER_MS);
+      console.log(`🦌 Noel sẽ bay qua lúc ${new Date(target + VN_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ')} (giờ VN)`);
+      setTimeout(() => runSantaFlyby(slot), target - now);
+      return;
+    }
+  }
 }
 
-function runSantaFlyby() {
+function runSantaFlyby(slot) {
+  if (slot) lastSantaSlot = slot;
   scheduleSanta();
   if (!isXmasSeason() || !Object.keys(gameState.players).length) return;
 

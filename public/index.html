@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>Thiền Viện Tự Tâm — Công Đức & Hái Quẻ Năm Mới</title>
+  <title>Thiền Viện Tự Tâm — Công Đức & Quẻ Hằng Ngày</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/socket.io/socket.io.js"></script>
   <style>
@@ -84,7 +84,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button onclick="requestDrawFortune()" class="bg-emerald-700 hover:bg-emerald-600 text-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
-            🎋 Hái Quẻ (E)
+            🎋 Quẻ Hôm Nay (E)
           </button>
           <button id="xmasBtn" onclick="requestXmasGift()" class="hidden bg-red-700 hover:bg-red-600 text-red-50 border border-green-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🎄 Bốc Quà (G)
@@ -249,13 +249,25 @@
     </div>
   </div>
 
-  <!-- Modal Hiển Thị Quẻ Gieo Năm Mới -->
+  <!-- Modal Hiển Thị Quẻ Hôm Nay -->
   <div id="fortuneModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
     <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
-      <div class="text-xs uppercase tracking-widest text-yellow-400 font-bold">🎋 Quẻ Gieo Năm Mới <span id="fortuneYear"></span></div>
+      <div class="text-xs uppercase tracking-widest text-yellow-400 font-bold">🎋 Quẻ Hôm Nay — <span id="fortuneDate"></span></div>
+      <div id="fortuneLevel" class="inline-block text-xs font-black px-3 py-0.5 rounded-full"></div>
       <h3 id="fortuneTitle" class="text-2xl font-black text-yellow-300"></h3>
       <p id="fortunePoem" class="italic text-amber-100 whitespace-pre-line text-sm bg-black/40 p-3 rounded-xl border border-amber-700/60"></p>
       <p id="fortuneBlessing" class="text-xs text-emerald-200 font-medium"></p>
+      <div class="grid grid-cols-2 gap-2 text-xs text-left">
+        <div class="bg-emerald-900/50 border border-emerald-600/60 rounded-xl p-2">
+          <div class="font-black text-emerald-300 mb-1">✅ Nên làm</div>
+          <div id="fortuneGood" class="text-emerald-100 whitespace-pre-line"></div>
+        </div>
+        <div class="bg-red-900/50 border border-red-600/60 rounded-xl p-2">
+          <div class="font-black text-red-300 mb-1">⛔ Nên tránh</div>
+          <div id="fortuneBad" class="text-red-100 whitespace-pre-line"></div>
+        </div>
+      </div>
+      <div class="text-xs text-amber-200">🎨 Màu may mắn: <b id="fortuneColor"></b> · 🔢 Số may mắn: <b id="fortuneNumber"></b></div>
       <div id="fortuneBonus" class="inline-block bg-yellow-500/20 border border-yellow-400 text-yellow-300 text-xs font-bold px-3 py-1 rounded-full"></div>
       <div class="pt-2">
         <button onclick="closeFortuneModal()" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black px-6 py-2 rounded-xl text-sm">Đảnh Lễ Tạ Ơn</button>
@@ -376,7 +388,7 @@
       [{ tx: -18, ty: -42, col: '#dc2626' }, { tx: 14, ty: -48, col: '#eab308' }, { tx: 2, ty: -28, col: '#dc2626' }]
         .forEach((t) => { c.fillStyle = t.col; c.fillRect(t.tx - 4, t.ty, 8, 14); });
 
-      outlinedText(c, '🎋 Cây Hái Quẻ (E)', 0, -98, '#fde047', 'bold 13px sans-serif');
+      outlinedText(c, '🎋 Cây Quẻ Hằng Ngày (E)', 0, -98, '#fde047', 'bold 13px sans-serif');
       c.restore();
     }
 
@@ -810,7 +822,7 @@
 
     // ==================== HÀNH ĐỘNG: QUẺ / KHẤN / VỆ SINH ====================
     function requestDrawFortune() {
-      socket.emit('drawNewYearFortune');
+      socket.emit('drawDailyFortune');
     }
 
     function closeFortuneModal() {
@@ -1043,13 +1055,34 @@
       return Math.hypot(a.x - b.x, a.y - b.y);
     }
 
+    const FORTUNE_LEVEL_STYLE = {
+      'Đại Cát': 'bg-yellow-400 text-red-900',
+      'Thượng Cát': 'bg-amber-500 text-amber-950',
+      'Cát': 'bg-emerald-500 text-emerald-950',
+      'Trung Bình': 'bg-slate-400 text-slate-900',
+      'Tiểu Hung': 'bg-red-700 text-red-100'
+    };
+
     socket.on('fortuneResult', (data) => {
-      document.getElementById('fortuneYear').textContent = data.year;
-      document.getElementById('fortuneTitle').textContent = data.fortune.title;
-      document.getElementById('fortunePoem').textContent = data.fortune.poem;
-      document.getElementById('fortuneBlessing').textContent = data.fortune.blessing;
-      document.getElementById('fortuneBonus').textContent = `✨ Nhận thêm +${data.fortune.bonusMerit} Công Đức (Tổng: ${data.newMerit})`;
+      const f = data.fortune;
+      const [y, m, d] = String(data.date).split('-');
+      document.getElementById('fortuneDate').textContent = `${d}/${m}/${y}`;
+      const levelEl = document.getElementById('fortuneLevel');
+      levelEl.textContent = f.level;
+      levelEl.className = `inline-block text-xs font-black px-3 py-0.5 rounded-full ${FORTUNE_LEVEL_STYLE[f.level] || 'bg-amber-500 text-amber-950'}`;
+      document.getElementById('fortuneTitle').textContent = f.title;
+      document.getElementById('fortunePoem').textContent = f.poem;
+      document.getElementById('fortuneBlessing').textContent = f.blessing;
+      document.getElementById('fortuneGood').textContent = (f.good || []).map((s) => `• ${s}`).join('\n');
+      document.getElementById('fortuneBad').textContent = (f.bad || []).map((s) => `• ${s}`).join('\n');
+      document.getElementById('fortuneColor').textContent = f.luckyColor;
+      document.getElementById('fortuneNumber').textContent = f.luckyNumber;
+      document.getElementById('fortuneBonus').textContent = data.repeat
+        ? '🔁 Bạn đã xem quẻ hôm nay rồi — quay lại vào ngày mai để nhận quẻ mới và công đức nhé!'
+        : `✨ Nhận thêm +${data.bonus} Công Đức (Tổng: ${data.newMerit})`;
       document.getElementById('fortuneModal').classList.remove('hidden');
+      const me = players[myId];
+      if (me && !data.repeat) { me.merit = data.newMerit; updateTopHud(me); }
     });
 
     socket.on('fortuneError', showToast);
@@ -1457,7 +1490,7 @@
       const cfg = {
         pray: ['🙏 Thắp hương & Khấn (Q)', openPrayModal],
         toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
-        fortune: ['🎋 Hái quẻ năm mới (E)', requestDrawFortune],
+        fortune: ['🎋 Xem quẻ hôm nay (E)', requestDrawFortune],
         xmas: ['🎁 Bốc quà Giáng Sinh (G)', requestXmasGift],
         leave: ['🚪 Ra khỏi nhà vệ sinh (F)', requestUseToilet]
       }[key];

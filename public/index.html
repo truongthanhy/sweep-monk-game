@@ -142,19 +142,29 @@
         <div id="cardsStatus" class="text-amber-100 font-semibold"></div>
         <div id="cardsSeatsList" class="space-y-0.5 text-amber-100/90"></div>
         <div id="cardsMyHand" class="flex gap-1.5 justify-center py-1"></div>
-        <div id="cardsBetBox" class="space-y-1.5 border-t border-amber-800 pt-2">
+        <div id="cardsPot" class="text-center font-black text-yellow-300"></div>
+        <!-- Chưa có mức cược: người đầu tiên chọn -->
+        <div id="cardsStakeBox" class="space-y-1.5 border-t border-amber-800 pt-2">
+          <div class="text-[11px] text-amber-200">Bạn là người chọn mức cược — 3 người còn lại phải theo ngang:</div>
           <div class="flex gap-1.5">
             <input type="number" id="cardsBetInput" min="1" value="100" class="w-24 bg-black/60 border border-amber-600 rounded-lg px-2 py-1 text-amber-100 outline-none">
-            <button onclick="cardsPlaceBet(false)" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg px-2 py-1">Đặt cược</button>
+            <button onclick="cardsPlaceBet(false)" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg px-2 py-1">Chọn mức cược</button>
           </div>
           <button onclick="cardsPlaceBet(true)" class="w-full bg-gradient-to-r from-orange-600 to-red-700 hover:from-orange-500 text-yellow-100 font-black rounded-lg px-2 py-1">🔥 ALL IN</button>
         </div>
+        <!-- Đã có mức cược: theo hoặc bỏ -->
+        <div id="cardsCallBox" class="space-y-1.5 border-t border-amber-800 pt-2">
+          <button id="cardsCallBtn" onclick="cardsPlaceBet(false)" class="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black rounded-lg px-2 py-1.5"></button>
+          <div id="cardsCallHint" class="text-[10px] text-red-300 text-center"></div>
+        </div>
+        <button id="cardsSkipBtn" onclick="cardsSkip()" class="w-full bg-slate-700 hover:bg-slate-600 text-white font-bold rounded-lg py-1">🙅 Bỏ ván này</button>
         <details class="text-[10px] text-amber-300/80">
           <summary class="cursor-pointer font-bold">📜 Luật chơi</summary>
           <div class="mt-1 space-y-0.5">
             <div>• Mỗi người 3 lá. Điểm = tổng lấy hàng đơn vị (A=1, 2–9 theo số, 10/J/Q/K = 0).</div>
             <div>• <b>Ba Tiên</b> (3 lá J/Q/K) lớn nhất. Bằng điểm → so lá cao nhất: ♦ &gt; ♥ &gt; ♠ &gt; ♣, cùng chất A &gt; K &gt; … &gt; 2.</div>
-            <div>• Cược không giới hạn. Người thắng ăn của mỗi người tối đa bằng số mình cược; phần dư về người mạnh kế tiếp.</div>
+            <div>• Người đặt đầu tiên chọn mức cược (không giới hạn) hoặc ALL IN. Mọi người theo ngang nhau, không đủ phước đức thì bỏ ván.</div>
+            <div>• Người có bài cao nhất <b>ăn hết pot</b>.</div>
             <div>• Đứng dậy khi đã chia bài = mất cược.</div>
           </div>
         </details>
@@ -355,8 +365,8 @@
     const santaGifts = new Map();    // id → { id, x, y, value, dropT, expireT, pending }
     const SANTA_PICK_RADIUS = 45;
     // 🃏 Chiếu bài 3 lá
-    let cardMat = { x: 775, y: 492, radius: 75 };
-    let cardSeats = [{ x: 775, y: 448 }, { x: 868, y: 492 }, { x: 775, y: 540 }, { x: 682, y: 492 }];
+    let cardMat = { x: 455, y: 500, radius: 75 };
+    let cardSeats = [{ x: 455, y: 456 }, { x: 548, y: 500 }, { x: 455, y: 548 }, { x: 362, y: 500 }];
     let cardsState = { phase: 'waiting', seats: [null, null, null, null], bets: {}, inHand: [], hands: null, evals: null, results: null, forfeited: [] };
     let cardsDeadline = 0;
     let myHand = null;
@@ -562,7 +572,7 @@
       c.restore();
     }
 
-    // Chiếu cói trước tượng Phật
+    // Chiếu cói cạnh hồ sen
     function drawCardMat(c) {
       const { x, y } = cardMat;
       const w = 170, h = 96;
@@ -1004,7 +1014,7 @@
       const statusText = {
         waiting: `⏳ Đang chờ đủ 4 người (${seated}/4)...`,
         starting: '🎴 Đủ 4 người! Sắp bắt đầu...',
-        betting: '💰 Mời đặt cược (không giới hạn)!',
+        betting: st.stake == null ? '💰 Chờ người đầu tiên chọn mức cược...' : '💰 Mời theo cược!',
         peek: '👀 Đã chia bài — xem bài của bạn, sắp lật!',
         result: '🎉 Lật bài!'
       }[st.phase] || '';
@@ -1013,7 +1023,9 @@
       document.getElementById('cardsSeatsList').innerHTML = st.seats.map((s, i) => {
         if (!s) return `<div class="text-amber-500/60">💺 Ghế ${i + 1}: <i>trống</i></div>`;
         const bet = st.bets[s.id];
-        const betTxt = bet !== undefined ? ` — cược <b class="text-yellow-300">${bet}</b>` : (st.phase === 'betting' ? ' — <i>đang suy nghĩ...</i>' : '');
+        const skipped = (st.skipped || []).includes(s.id);
+        const betTxt = bet !== undefined ? ` — ✅ <b class="text-yellow-300">${bet}</b>`
+          : (skipped ? ' — <span class="text-slate-400">🙅 bỏ ván</span>' : (st.phase === 'betting' ? ' — <i>đang suy nghĩ...</i>' : ''));
         let res = '';
         if (st.phase === 'result' && st.results && st.results[s.id]) {
           const net = st.results[s.id].net;
@@ -1037,8 +1049,27 @@
         handBox.innerHTML = '';
       }
 
-      const canBet = st.phase === 'betting' && st.bets[myId] === undefined;
-      document.getElementById('cardsBetBox').style.display = canBet ? 'block' : 'none';
+      const potEl = document.getElementById('cardsPot');
+      potEl.textContent = st.stake != null && (st.phase === 'betting' || st.phase === 'peek')
+        ? `💰 Mức cược: ${st.stake}${st.stakeAllIn ? ' (ALL IN)' : ''} · Pot: ${st.pot}`
+        : '';
+
+      const undecided = st.phase === 'betting' && st.bets[myId] === undefined && !(st.skipped || []).includes(myId);
+      document.getElementById('cardsStakeBox').style.display = undecided && st.stake == null ? 'block' : 'none';
+      document.getElementById('cardsCallBox').style.display = undecided && st.stake != null ? 'block' : 'none';
+      document.getElementById('cardsSkipBtn').style.display = undecided ? 'block' : 'none';
+      if (undecided && st.stake != null) {
+        const me = players[myId];
+        const enough = me && me.merit >= st.stake;
+        const btn = document.getElementById('cardsCallBtn');
+        btn.textContent = `✅ Theo ${st.stake} phước đức`;
+        btn.disabled = !enough;
+        document.getElementById('cardsCallHint').textContent = enough ? '' : `Bạn chỉ có ${me ? me.merit : 0} phước đức — không đủ để theo.`;
+      }
+    }
+
+    function cardsSkip() {
+      socket.emit('cardsSkip');
     }
 
     function requestCardsSit() {
@@ -1052,6 +1083,7 @@
         socket.emit('cardsBet', { allIn: true });
         return;
       }
+      if (cardsState.stake != null) { socket.emit('cardsBet', {}); return; } // theo mức đã có
       const amount = parseInt(document.getElementById('cardsBetInput').value, 10);
       if (!amount || amount < 1) { showToast('Mức cược tối thiểu là 1 phước đức.'); return; }
       socket.emit('cardsBet', { amount });

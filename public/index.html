@@ -32,6 +32,10 @@
 
     /* Bảng điều khiển khi ở trong nhà vệ sinh */
     #wcPanel { position: absolute; top: 52px; left: 12px; width: 270px; z-index: 19; display: none; }
+    /* Bảng chiếu bài 3 lá */
+    #cardsPanel { position: absolute; top: 52px; left: 12px; width: 290px; z-index: 19; display: none; }
+    .card-face { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; width: 42px; height: 58px; border-radius: 7px; background: #fff; border: 2px solid #78350f; font-weight: 900; font-size: 15px; line-height: 1.05; box-shadow: 0 3px 8px rgba(0,0,0,.5); }
+    .card-back { background: repeating-linear-gradient(45deg, #991b1b 0 5px, #7f1d1d 5px 10px); border-color: #facc15; }
     .rps-btn { font-size: 34px; line-height: 1; padding: 12px 14px; border-radius: 16px; background: rgba(0,0,0,.5); border: 2px solid #b45309; transition: transform .1s; }
     .rps-btn:hover { transform: scale(1.08); border-color: #facc15; }
     .rps-btn:disabled { opacity: .35; transform: none; cursor: not-allowed; }
@@ -92,6 +96,9 @@
           <button onclick="openPrayModal()" class="bg-orange-700 hover:bg-orange-600 text-orange-100 border border-orange-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🙏 Khấn (Q)
           </button>
+          <button onclick="requestCardsSit()" class="bg-yellow-700 hover:bg-yellow-600 text-yellow-50 border border-yellow-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🃏 Bài 3 Lá (C)
+          </button>
           <button onclick="requestUseToilet()" class="bg-sky-800 hover:bg-sky-700 text-sky-100 border border-sky-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🚻 Vệ Sinh (F)
           </button>
@@ -125,6 +132,33 @@
         </div>
         <div id="wcPkHint" class="text-amber-200/80 italic"></div>
         <button onclick="requestUseToilet()" class="w-full bg-sky-700 hover:bg-sky-600 text-white font-bold rounded-lg py-1.5">🚪 Ra ngoài (F)</button>
+      </div>
+
+      <div id="cardsPanel" class="bg-black/85 border-2 border-yellow-500/80 rounded-2xl p-3 shadow-2xl text-xs space-y-2">
+        <div class="flex justify-between items-center">
+          <div class="font-black text-yellow-300 text-sm">🃏 Chiếu Bài 3 Lá</div>
+          <div id="cardsTimer" class="font-bold text-amber-200"></div>
+        </div>
+        <div id="cardsStatus" class="text-amber-100 font-semibold"></div>
+        <div id="cardsSeatsList" class="space-y-0.5 text-amber-100/90"></div>
+        <div id="cardsMyHand" class="flex gap-1.5 justify-center py-1"></div>
+        <div id="cardsBetBox" class="space-y-1.5 border-t border-amber-800 pt-2">
+          <div class="flex gap-1.5">
+            <input type="number" id="cardsBetInput" min="1" value="100" class="w-24 bg-black/60 border border-amber-600 rounded-lg px-2 py-1 text-amber-100 outline-none">
+            <button onclick="cardsPlaceBet(false)" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-black rounded-lg px-2 py-1">Đặt cược</button>
+          </div>
+          <button onclick="cardsPlaceBet(true)" class="w-full bg-gradient-to-r from-orange-600 to-red-700 hover:from-orange-500 text-yellow-100 font-black rounded-lg px-2 py-1">🔥 ALL IN</button>
+        </div>
+        <details class="text-[10px] text-amber-300/80">
+          <summary class="cursor-pointer font-bold">📜 Luật chơi</summary>
+          <div class="mt-1 space-y-0.5">
+            <div>• Mỗi người 3 lá. Điểm = tổng lấy hàng đơn vị (A=1, 2–9 theo số, 10/J/Q/K = 0).</div>
+            <div>• <b>Ba Tiên</b> (3 lá J/Q/K) lớn nhất. Bằng điểm → so lá cao nhất: ♦ &gt; ♥ &gt; ♠ &gt; ♣, cùng chất A &gt; K &gt; … &gt; 2.</div>
+            <div>• Cược không giới hạn. Người thắng ăn của mỗi người tối đa bằng số mình cược; phần dư về người mạnh kế tiếp.</div>
+            <div>• Đứng dậy khi đã chia bài = mất cược.</div>
+          </div>
+        </details>
+        <button onclick="requestCardsSit()" class="w-full bg-amber-800 hover:bg-amber-700 text-white font-bold rounded-lg py-1.5">🚶 Đứng dậy (C)</button>
       </div>
 
       <button id="contextAction" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black text-xs px-4 py-2 rounded-full shadow-lg border-2 border-amber-900"></button>
@@ -320,6 +354,12 @@
     let santaFlight = null;          // { start, dur, dir }
     const santaGifts = new Map();    // id → { id, x, y, value, dropT, expireT, pending }
     const SANTA_PICK_RADIUS = 45;
+    // 🃏 Chiếu bài 3 lá
+    let cardMat = { x: 775, y: 492, radius: 75 };
+    let cardSeats = [{ x: 775, y: 448 }, { x: 868, y: 492 }, { x: 775, y: 540 }, { x: 682, y: 492 }];
+    let cardsState = { phase: 'waiting', seats: [null, null, null, null], bets: {}, inHand: [], hands: null, evals: null, results: null, forfeited: [] };
+    let cardsDeadline = 0;
+    let myHand = null;
     let chatPanelVisible = false;
     let isMusicPlaying = false;
 
@@ -355,6 +395,7 @@
       drawFortuneTree(sctx);
       drawBuddhaStatue(sctx);
       drawToiletBuilding(sctx);
+      drawCardMat(sctx);
       if (xmasActive) drawXmasTree(sctx);
     }
     bgImage.onload = buildStaticLayer;
@@ -521,6 +562,40 @@
       c.restore();
     }
 
+    // Chiếu cói trước tượng Phật
+    function drawCardMat(c) {
+      const { x, y } = cardMat;
+      const w = 170, h = 96;
+      c.save();
+      c.translate(x, y);
+      c.fillStyle = 'rgba(0,0,0,0.25)';
+      c.fillRect(-w / 2 + 4, -h / 2 + 5, w, h);
+      c.fillStyle = '#d6b370';
+      c.fillRect(-w / 2, -h / 2, w, h);
+      // Sọc cói
+      c.strokeStyle = 'rgba(146, 98, 38, 0.45)';
+      c.lineWidth = 1;
+      c.beginPath();
+      for (let i = -w / 2 + 6; i < w / 2; i += 6) { c.moveTo(i, -h / 2); c.lineTo(i, h / 2); }
+      c.stroke();
+      // Viền đỏ hoa văn
+      c.strokeStyle = '#b91c1c';
+      c.lineWidth = 5;
+      c.strokeRect(-w / 2 + 3, -h / 2 + 3, w - 6, h - 6);
+      c.strokeStyle = '#facc15';
+      c.lineWidth = 1.5;
+      c.strokeRect(-w / 2 + 8, -h / 2 + 8, w - 16, h - 16);
+      // Ghế ngồi (bồ đoàn)
+      c.fillStyle = 'rgba(120, 53, 15, 0.55)';
+      for (const s of cardSeats) {
+        c.beginPath();
+        c.ellipse(s.x - x, s.y - y + 6, 16, 7, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      outlinedText(c, '🃏 Chiếu Bài 3 Lá (C)', 0, h / 2 + 20, '#fde68a', 'bold 12px sans-serif');
+      c.restore();
+    }
+
     function drawXmasTree(c) {
       const { x, y, radius } = xmasTree;
       c.save();
@@ -620,6 +695,10 @@
       santaGifts.clear();
       santaFlight = null;
       if (data.santa) applySantaPayload(data.santa);
+      cardMat = data.cardMat || cardMat;
+      cardSeats = data.cardSeats || cardSeats;
+      myHand = null;
+      if (data.cardsState) applyCardsState(data.cardsState);
       buildStaticLayer();
 
       const me = players[myId];
@@ -864,6 +943,159 @@
 
     function setWeekendBadge(mult) {
       document.getElementById('uiWeekend').classList.toggle('hidden', !(mult > 1));
+    }
+
+    // ==================== 🃏 CHIẾU BÀI 3 LÁ ====================
+    const SUIT_ICON = ['♣', '♠', '♥', '♦'];
+    const RANK_LABEL = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+    let cardsTimerHandle = null;
+
+    function mySeatIndex() {
+      return cardsState.seats.findIndex((s) => s && s.id === myId);
+    }
+
+    function cardLabel(c) {
+      return `${RANK_LABEL[c.r] || c.r}${SUIT_ICON[c.s]}`;
+    }
+
+    function handName(ev) {
+      if (!ev) return '';
+      return ev.baTien ? '👑 BA TIÊN' : `${ev.points} nút`;
+    }
+
+    function applyCardsState(st) {
+      const prevPhase = cardsState.phase;
+      cardsState = st;
+      cardsDeadline = performance.now() + (st.remainingMs || 0);
+      if (st.phase === 'betting' && prevPhase !== 'betting') myHand = null;
+      if (st.phase === 'waiting' || st.phase === 'starting') myHand = null;
+
+      // Đang ngồi → đặt nhân vật đúng vị trí ghế
+      const idx = mySeatIndex();
+      const me = myId && players[myId];
+      if (me && idx !== -1) {
+        me.x = cardSeats[idx].x;
+        me.y = cardSeats[idx].y;
+      }
+      if (me && st.phase === 'result' && st.results && st.results[myId]) {
+        const net = st.results[myId].net;
+        showToast(net > 0 ? `🃏 Bạn thắng +${net} phước đức!` : (net < 0 ? `🃏 Bạn thua ${net} phước đức.` : '🃏 Hòa vốn ván này.'));
+      }
+      updateCardsPanel();
+      clearInterval(cardsTimerHandle);
+      cardsTimerHandle = setInterval(tickCardsTimer, 250);
+      tickCardsTimer();
+    }
+
+    function tickCardsTimer() {
+      const el = document.getElementById('cardsTimer');
+      const secs = Math.max(0, Math.ceil((cardsDeadline - performance.now()) / 1000));
+      el.textContent = ['starting', 'betting', 'peek', 'result'].includes(cardsState.phase) ? `⏳ ${secs}s` : '';
+      if (!secs) clearInterval(cardsTimerHandle);
+    }
+
+    function updateCardsPanel() {
+      const panel = document.getElementById('cardsPanel');
+      const idx = mySeatIndex();
+      if (idx === -1) { panel.style.display = 'none'; return; }
+      panel.style.display = 'block';
+      const st = cardsState;
+      const seated = st.seats.filter(Boolean).length;
+      const statusText = {
+        waiting: `⏳ Đang chờ đủ 4 người (${seated}/4)...`,
+        starting: '🎴 Đủ 4 người! Sắp bắt đầu...',
+        betting: '💰 Mời đặt cược (không giới hạn)!',
+        peek: '👀 Đã chia bài — xem bài của bạn, sắp lật!',
+        result: '🎉 Lật bài!'
+      }[st.phase] || '';
+      document.getElementById('cardsStatus').textContent = statusText;
+
+      document.getElementById('cardsSeatsList').innerHTML = st.seats.map((s, i) => {
+        if (!s) return `<div class="text-amber-500/60">💺 Ghế ${i + 1}: <i>trống</i></div>`;
+        const bet = st.bets[s.id];
+        const betTxt = bet !== undefined ? ` — cược <b class="text-yellow-300">${bet}</b>` : (st.phase === 'betting' ? ' — <i>đang suy nghĩ...</i>' : '');
+        let res = '';
+        if (st.phase === 'result' && st.results && st.results[s.id]) {
+          const net = st.results[s.id].net;
+          const hand = st.hands[s.id].map(cardLabel).join(' ');
+          res = `<br><span class="ml-4">${escapeHtml(hand)} · ${handName(st.evals[s.id])} · <b class="${net > 0 ? 'text-emerald-400' : (net < 0 ? 'text-red-400' : 'text-amber-200')}">${net > 0 ? '+' : ''}${net}</b></span>`;
+        }
+        if (st.forfeited.includes(s.id)) res += ' <span class="text-red-400">(bỏ chạy)</span>';
+        const meMark = s.id === myId ? ' (bạn)' : '';
+        return `<div>💺 <b>${escapeHtml(s.name)}</b>${meMark}${betTxt}${res}</div>`;
+      }).join('');
+
+      const handBox = document.getElementById('cardsMyHand');
+      const hand = st.phase === 'result' && st.hands && st.hands[myId] ? st.hands[myId] : myHand;
+      if (hand && (st.phase === 'peek' || st.phase === 'result')) {
+        handBox.innerHTML = hand.map((c) =>
+          `<span class="card-face" style="color:${c.s >= 2 ? '#dc2626' : '#111'}">${RANK_LABEL[c.r] || c.r}<span>${SUIT_ICON[c.s]}</span></span>`
+        ).join('');
+      } else if (st.phase === 'peek' && st.inHand.includes(myId)) {
+        handBox.innerHTML = '<span class="card-face card-back"></span>'.repeat(3);
+      } else {
+        handBox.innerHTML = '';
+      }
+
+      const canBet = st.phase === 'betting' && st.bets[myId] === undefined;
+      document.getElementById('cardsBetBox').style.display = canBet ? 'block' : 'none';
+    }
+
+    function requestCardsSit() {
+      socket.emit('cardsSit');
+    }
+
+    function cardsPlaceBet(allIn) {
+      if (allIn) {
+        const me = players[myId];
+        if (!confirm(`🔥 ALL IN: cược toàn bộ ${me ? me.merit : ''} phước đức. Chắc chắn chứ?`)) return;
+        socket.emit('cardsBet', { allIn: true });
+        return;
+      }
+      const amount = parseInt(document.getElementById('cardsBetInput').value, 10);
+      if (!amount || amount < 1) { showToast('Mức cược tối thiểu là 1 phước đức.'); return; }
+      socket.emit('cardsBet', { amount });
+    }
+
+    socket.on('cardsState', applyCardsState);
+    socket.on('cardsMyHand', (data) => {
+      myHand = data.hand;
+      updateCardsPanel();
+    });
+
+    // Vẽ lá bài trên chiếu (giữa ghế và tâm chiếu)
+    function drawMiniCard(x, y, card) {
+      const w = 15, h = 21;
+      ctx.fillStyle = card ? '#ffffff' : '#991b1b';
+      ctx.strokeStyle = card ? '#78350f' : '#facc15';
+      ctx.lineWidth = 1;
+      ctx.fillRect(x - w / 2, y - h / 2, w, h);
+      ctx.strokeRect(x - w / 2, y - h / 2, w, h);
+      if (card) {
+        ctx.fillStyle = card.s >= 2 ? '#dc2626' : '#111';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(RANK_LABEL[card.r] || String(card.r), x, y - 1);
+        ctx.fillText(SUIT_ICON[card.s], x, y + 8);
+      }
+    }
+
+    function drawTableCards() {
+      const st = cardsState;
+      if (st.phase !== 'peek' && st.phase !== 'result') return;
+      st.seats.forEach((s, i) => {
+        if (!s || !st.inHand.includes(s.id)) return;
+        const seat = cardSeats[i];
+        const cx = seat.x + (cardMat.x - seat.x) * 0.5;
+        const cy = seat.y + (cardMat.y - seat.y) * 0.5 + 4;
+        const hand = st.phase === 'result' && st.hands ? st.hands[s.id] : (s.id === myId ? myHand : null);
+        for (let k = 0; k < 3; k++) drawMiniCard(cx + (k - 1) * 17, cy, hand ? hand[k] : null);
+        if (st.phase === 'result' && st.evals && st.evals[s.id]) {
+          const net = st.results[s.id] ? st.results[s.id].net : 0;
+          outlinedText(ctx, `${handName(st.evals[s.id])} ${net > 0 ? '+' + net : net}`, cx, cy - 15,
+            net > 0 ? '#86efac' : (net < 0 ? '#fca5a5' : '#fde68a'), 'bold 10px sans-serif');
+        }
+      });
     }
 
     // ==================== 🦌🎅 NOEL THẢ QUÀ ====================
@@ -1386,6 +1618,7 @@
         if (k === 'q') { e.preventDefault(); openPrayModal(); return; }
         if (k === 'f') requestUseToilet();
         if (k === 'g') requestXmasGift();
+        if (k === 'c') requestCardsSit();
       }
       if (k in keys) {
         keys[k] = true;
@@ -1432,7 +1665,7 @@
       updateContextAction(me);
       if (!me.inToilet && santaGifts.size) checkSantaPickup(me, performance.now());
 
-      if (me.inToilet || isTyping()) {
+      if (me.inToilet || isTyping() || mySeatIndex() !== -1) {
         if (wasMoving) { sendPosition(me, true); wasMoving = false; }
         return;
       }
@@ -1479,6 +1712,8 @@
     function updateContextAction(me) {
       let key = '';
       if (me.inToilet) key = 'leave';
+      else if (mySeatIndex() !== -1) key = 'stand';
+      else if (dist(me, cardMat) <= cardMat.radius + 40) key = 'cards';
       else if (dist(me, buddhaStatue) <= buddhaStatue.radius + 25) key = 'pray';
       else if (dist(me, toilet) <= toilet.radius + 20) key = 'toilet';
       else if (dist(me, fortuneTree) <= fortuneTree.radius + 45) key = 'fortune';
@@ -1492,6 +1727,8 @@
         toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
         fortune: ['🎋 Xem quẻ hôm nay (E)', requestDrawFortune],
         xmas: ['🎁 Bốc quà Giáng Sinh (G)', requestXmasGift],
+        cards: ['🃏 Ngồi chiếu bài 3 lá (C)', requestCardsSit],
+        stand: ['🚶 Đứng dậy khỏi chiếu (C)', requestCardsSit],
         leave: ['🚪 Ra khỏi nhà vệ sinh (F)', requestUseToilet]
       }[key];
       btn.textContent = cfg[0];
@@ -1658,6 +1895,7 @@
       // Vẽ theo chiều sâu (y) để người đứng trước che người đứng sau
       const list = Object.values(players).sort((a, b) => a.ry - b.ry);
       for (const p of list) drawPlayer(p, now);
+      drawTableCards();
 
       drawSanta(now); // bay trên cùng
     }

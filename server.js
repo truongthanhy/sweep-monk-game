@@ -174,18 +174,12 @@ const SANTA_GIFT_MAX = 50000;
 const SANTA_PICK_REACH = 70;        // khoảng cách nhặt quà (có bù trễ mạng)
 const SCREEN_W = 1200;              // bề rộng canvas client (để tính lúc tuần lộc bay qua)
 
-// 🃏 Chiếu bài 3 lá cạnh hồ sen — đủ 4 người là tự chia bài, cược ngang nhau (cho phép All in)
+// 🃏 Chiếu bài cạnh hồ sen — 3 Lá / Poker / Xì Dách, không giới hạn số người
 const CARD_MAT = { x: 455, y: 500, radius: 75 };
-const CARD_SEATS = [
-  { x: 455, y: 456 },  // trên (sát bờ hồ sen)
-  { x: 548, y: 500 },  // phải
-  { x: 455, y: 548 },  // dưới
-  { x: 362, y: 500 }   // trái
-];
-const CARDS_PLAYERS = 4;
-const CARDS_START_DELAY = 3000;     // đủ 4 người → 3 giây sau bắt đầu
+const CARDS_START_DELAY = 3000;     // đủ người tối thiểu → 3 giây sau bắt đầu
 const CARDS_BET_MS = 20000;         // thời gian đặt cược
-const CARDS_PEEK_MS = 6000;         // xem bài của mình trước khi lật
+const CARDS_PEEK_MS = 6000;         // (3 lá) xem bài của mình trước khi lật
+const CARDS_TURN_MS = 20000;        // (poker / xì dách) thời gian mỗi lượt
 const CARDS_RESULT_MS = 8000;       // hiển thị kết quả trước ván mới
 
 const SWEEP_REACH = 90;          // dung sai khoảng cách khi quét (bù độ trễ mạng)
@@ -626,21 +620,93 @@ function runSantaFlyby(slot) {
   io.emit('systemNotice', `🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang chùa, thả xuống ${count} hộp quà (10.000–50.000 phước đức)! Nhanh chân nhặt nào! 🎁`);
 }
 
-// ==================== 🃏 BÀI 3 LÁ ====================
+// ==================== 🃏 CHIẾU BÀI: 3 LÁ · XÌ DÁCH · POKER ====================
 // Lá bài: { r: 1..13 (A..K), s: 0..3 (♣ < ♠ < ♥ < ♦) }
-// Luật: tổng điểm lấy hàng đơn vị (A=1, 2–9 theo số, 10/J/Q/K = 0).
+// Không giới hạn số người ngồi chiếu. Ghế được xếp vòng quanh chiếu theo số người.
+//
+// 🎴 3 LÁ (tối thiểu 2 người): tổng điểm lấy hàng đơn vị (A=1, 2–9 theo số, 10/J/Q/K = 0).
 //   "Ba Tiên" (3 lá J/Q/K) lớn nhất. Bằng điểm → so lá cao nhất: chất ♦ > ♥ > ♠ > ♣, cùng chất A > K > ... > 2.
-// Cược: người đặt đầu tiên quyết định mức cược của ván (không giới hạn, hoặc ALL IN = toàn bộ phước đức của mình).
-//   Những người còn lại "Theo" đúng mức đó (phải đủ phước đức) hoặc bỏ ván. Mọi người bỏ vào pot ngang nhau.
-//   Người có bài cao nhất ăn hết pot. Tiền cược được giữ lại ngay khi đặt.
-const cardTable = {
-  seats: [null, null, null, null], // socket id mỗi ghế
-  phase: 'waiting',                // waiting | starting | betting | peek | result
-  deadline: 0,
-  timer: null,
-  round: null                      // { id, stake, bets, skipped:Set, hands, forfeited:Set, refs, results }
+//   Người đặt đầu tiên chọn mức cược, mọi người theo ngang nhau. Bài cao nhất ăn hết pot.
+// ♠️ POKER Texas Hold'em (tối thiểu 2 người): người đầu tiên chọn mức "vào bàn" (ante), mọi người theo ngang.
+//   Mỗi người 2 lá tẩy + 5 lá chung. 4 vòng cược (trước flop, flop, turn, river): Bỏ bài / Xem / Theo / Tố / All in.
+//   Có chia pot phụ (side pot) khi có người All in. Bộ 5 lá mạnh nhất trong 7 lá thắng.
+// 🂡 XÌ DÁCH (chơi được 1 người, đấu với Nhà Cái): mỗi người tự đặt cược riêng.
+//   A tính 1, 10 hoặc 11. Xì Bàng (2 lá A) > Xì Dách (A + 10/J/Q/K) > Ngũ Linh (5 lá ≤ 21) > điểm thường.
+//   Dưới 16 điểm ("non") bắt buộc rút thêm. Quá 21 là "quắc" (quắc cùng Nhà Cái thì hòa).
+//   Thắng thường ăn 1 lần cược; thắng bằng Xì Bàng / Xì Dách / Ngũ Linh ăn 2 lần. Nhà Cái rút tới khi ≥ 17.
+const CARD_MODES = {
+  '3la': { name: 'Bài 3 Lá', min: 2 },
+  poker: { name: 'Poker', min: 2 },
+  xidach: { name: 'Xì Dách', min: 1 }
 };
 
+const cardTable = {
+  mode: '3la',
+  seats: [],                       // socket id theo thứ tự ghế (không giới hạn)
+  phase: 'waiting',                // waiting | starting | betting | peek (3 lá) | playing (poker/xì dách) | result
+  deadline: 0,
+  timer: null,
+  round: null
+};
+
+const RANK_TXT = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' };
+
+// Nhiều người chơi → gộp nhiều bộ bài cho đủ lá
+function shuffledDeck(decks = 1) {
+  const deck = [];
+  for (let d = 0; d < decks; d++) for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) deck.push({ r, s });
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+  return deck;
+}
+
+// ---------- Vị trí ghế: vòng trong 8 ghế, mỗi vòng ngoài thêm 4 ghế ----------
+function cardSeatPositions(n) {
+  const out = [];
+  let ring = 0;
+  let placed = 0;
+  while (placed < n) {
+    const cap = 8 + ring * 4;
+    const count = Math.min(cap, n - placed);
+    const rx = 95 + ring * 48;
+    const ry = 50 + ring * 30;
+    for (let k = 0; k < count; k++) {
+      const a = -Math.PI / 2 + (2 * Math.PI * k) / count + ring * 0.2;
+      out.push({
+        x: Math.round(Math.max(WORLD.minX + 10, Math.min(WORLD.maxX - 10, CARD_MAT.x + Math.cos(a) * rx))),
+        y: Math.round(Math.max(CARD_MAT.y - 46, Math.min(WORLD.maxY - 6, CARD_MAT.y + Math.sin(a) * ry)))
+      });
+    }
+    placed += count;
+    ring++;
+  }
+  return out;
+}
+
+function cardsRelayoutSeats() {
+  const pos = cardSeatPositions(cardTable.seats.length);
+  cardTable.seats.forEach((sid, i) => {
+    const p = gameState.players[sid];
+    if (!p) return;
+    p.seat = i;
+    p.x = pos[i].x;
+    p.y = pos[i].y;
+    p.facing = pos[i].x > CARD_MAT.x ? 'left' : 'right';
+    movedPlayers.add(sid);
+  });
+}
+
+function seatedCount() {
+  return cardTable.seats.length;
+}
+
+function cardsMinPlayers() {
+  return CARD_MODES[cardTable.mode].min;
+}
+
+// ---------- 3 LÁ ----------
 function cardPoints(hand) {
   return hand.reduce((s, c) => s + (c.r >= 10 ? 0 : c.r), 0) % 10;
 }
@@ -651,49 +717,165 @@ function cardTopKey(c) {
 
 function evaluateHand(hand) {
   const baTien = hand.every((c) => c.r >= 11);
-  return { baTien, points: cardPoints(hand), top: Math.max(...hand.map(cardTopKey)) };
+  const points = cardPoints(hand);
+  return { baTien, points, top: Math.max(...hand.map(cardTopKey)), name: baTien ? '👑 BA TIÊN' : `${points} nút` };
 }
 
-// > 0 nếu a mạnh hơn b
 function compareHands(a, b) {
   if (a.baTien !== b.baTien) return a.baTien ? 1 : -1;
   if (a.points !== b.points) return a.points - b.points;
   return a.top - b.top;
 }
 
-function shuffledDeck() {
-  const deck = [];
-  for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) deck.push({ r, s });
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
+// ---------- POKER: đánh giá bộ 5 lá mạnh nhất trong 7 lá ----------
+const POKER_NAMES = ['Mậu Thầu', 'Một Đôi', 'Thú (Hai Đôi)', 'Sám Cô', 'Sảnh', 'Thùng', 'Cù Lũ', 'Tứ Quý', 'Thùng Phá Sảnh'];
+
+function pokerRank5(cards) {
+  const vals = cards.map((c) => (c.r === 1 ? 14 : c.r)).sort((a, b) => b - a);
+  const flush = cards.every((c) => c.s === cards[0].s);
+  const uniq = [...new Set(vals)];
+  let straightHigh = 0;
+  if (uniq.length === 5) {
+    if (vals[0] - vals[4] === 4) straightHigh = vals[0];
+    else if (vals[0] === 14 && vals[1] === 5) straightHigh = 5; // A-2-3-4-5
   }
-  return deck;
+  const counts = {};
+  for (const v of vals) counts[v] = (counts[v] || 0) + 1;
+  const groups = Object.entries(counts)
+    .map(([v, c]) => [c, Number(v)])
+    .sort((a, b) => b[0] - a[0] || b[1] - a[1]);
+  const byGroup = groups.map((g) => g[1]);
+
+  if (straightHigh && flush) return [8, straightHigh];
+  if (groups[0][0] >= 4) return [7, ...byGroup];
+  if (groups[0][0] === 3 && groups[1] && groups[1][0] === 2) return [6, ...byGroup];
+  if (flush) return [5, ...vals];
+  if (straightHigh) return [4, straightHigh];
+  if (groups[0][0] === 3) return [3, ...byGroup];
+  if (groups[0][0] === 2 && groups[1][0] === 2) return [2, ...byGroup];
+  if (groups[0][0] === 2) return [1, ...byGroup];
+  return [0, ...vals];
 }
 
-function seatedCount() {
-  return cardTable.seats.filter(Boolean).length;
+function cmpRank(a, b) {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] || 0) - (b[i] || 0);
+    if (d) return d;
+  }
+  return 0;
 }
 
+function pokerBest(cards) {
+  let best = null;
+  const n = cards.length;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++)
+    for (let d = c + 1; d < n; d++) for (let e = d + 1; e < n; e++) {
+      const combo = [cards[a], cards[b], cards[c], cards[d], cards[e]];
+      const rank = pokerRank5(combo);
+      if (!best || cmpRank(rank, best.rank) > 0) best = { rank, cards: combo };
+    }
+  let name = POKER_NAMES[best.rank[0]];
+  if (best.rank[0] === 8 && best.rank[1] === 14) name = '👑 Thùng Phá Sảnh Lớn';
+  return { rank: best.rank, best: best.cards, name };
+}
+
+// ---------- XÌ DÁCH ----------
+function xidachValue(hand) {
+  let base = 0;
+  let aces = 0;
+  for (const c of hand) {
+    if (c.r === 1) aces++;
+    else base += Math.min(c.r, 10);
+  }
+  // Mỗi lá A được tính 1, 10 hoặc 11 → chọn tổng tốt nhất ≤ 21
+  let best = -1;
+  let min = Infinity;
+  const walk = (i, sum) => {
+    if (i === aces) {
+      if (sum <= 21 && sum > best) best = sum;
+      if (sum < min) min = sum;
+      return;
+    }
+    for (const v of [1, 10, 11]) walk(i + 1, sum + v);
+  };
+  walk(0, base);
+  return best >= 0 ? best : min;
+}
+
+// tier: 5 Xì Bàng · 4 Xì Dách · 3 Ngũ Linh · 2 Đủ tuổi (16–21) · 1 Non (< 16) · 0 Quắc (> 21)
+function xidachEval(hand) {
+  const points = xidachValue(hand);
+  if (hand.length === 2 && hand.every((c) => c.r === 1)) return { tier: 5, points: 21, name: '🔥 Xì Bàng' };
+  if (hand.length === 2 && hand.some((c) => c.r === 1) && hand.some((c) => c.r >= 10)) return { tier: 4, points: 21, name: '✨ Xì Dách' };
+  if (points > 21) return { tier: 0, points, name: `Quắc (${points})` };
+  if (hand.length >= 5) return { tier: 3, points, name: `🌟 Ngũ Linh (${points})` };
+  if (points < 16) return { tier: 1, points, name: `Non (${points})` };
+  return { tier: 2, points, name: `${points} điểm` };
+}
+
+// Kết quả của người chơi so với Nhà Cái: số lần cược được ăn (+) / thua (-1) / hòa (0)
+function xidachOutcome(pe, de) {
+  if (pe.tier === 0) return de.tier === 0 ? 0 : -1;
+  if (pe.tier === 1) return de.tier === 0 ? 0 : -1;
+  if (de.tier === 0) return pe.tier >= 3 ? 2 : 1;
+  if (pe.tier !== de.tier) return pe.tier > de.tier ? (pe.tier >= 3 ? 2 : 1) : -1;
+  if (pe.tier === 2 && pe.points !== de.points) return pe.points > de.points ? 1 : -1;
+  return 0;
+}
+
+// ---------- Trạng thái gửi cho client ----------
 function cardsPayload() {
   const t = cardTable;
   const r = t.round;
-  const showHands = t.phase === 'result' && r;
-  return {
+  const isResult = t.phase === 'result' && r;
+  let hands = null;
+  if (isResult) {
+    hands = {};
+    for (const sid of Object.keys(r.hands)) if (!r.hidden || !r.hidden.has(sid)) hands[sid] = r.hands[sid];
+  }
+  const base = {
+    mode: t.mode,
+    modeName: CARD_MODES[t.mode].name,
+    minPlayers: cardsMinPlayers(),
     phase: t.phase,
     remainingMs: Math.max(0, t.deadline - Date.now()),
-    seats: t.seats.map((sid) => (sid ? { id: sid, name: pkName(sid) } : null)),
+    seats: t.seats.map((sid) => ({ id: sid, name: pkName(sid) })),
+    seatPos: cardSeatPositions(t.seats.length),
     stake: r ? r.stake : null,
     stakeAllIn: r ? r.stakeAllIn : false,
     bets: r ? r.bets : {},
     skipped: r ? [...r.skipped] : [],
     pot: r ? Object.values(r.bets).reduce((s, v) => s + v, 0) : 0,
-    inHand: r && (t.phase === 'peek' || t.phase === 'result') ? Object.keys(r.hands) : [],
-    hands: showHands ? r.hands : null,
-    evals: showHands ? r.evals : null,
-    results: showHands ? r.results : null,
-    forfeited: r ? [...r.forfeited] : []
+    inHand: r && ['peek', 'playing', 'result'].includes(t.phase) ? Object.keys(r.hands) : [],
+    hands,
+    evals: isResult ? r.evals : null,
+    results: isResult ? r.results : null,
+    forfeited: r ? [...r.forfeited] : [],
+    turn: r && t.phase === 'playing' ? r.turn : null
   };
+  if (r && t.mode === 'poker') {
+    base.poker = {
+      board: r.board || [],
+      street: r.street || null,
+      currentBet: r.currentBet || 0,
+      minRaise: r.minRaise || 0,
+      streetBets: r.streetBet || {},
+      folded: r.folded ? [...r.folded] : [],
+      allIn: r.allIn ? [...r.allIn] : [],
+      winners: isResult ? r.winners || [] : []
+    };
+  }
+  if (r && t.mode === 'xidach') {
+    const dealer = r.dealer || [];
+    base.xidach = {
+      dealer: isResult ? dealer : dealer.slice(0, 1),
+      dealerCount: dealer.length,
+      dealerEval: isResult && r.dealerEval ? r.dealerEval : null,
+      counts: Object.fromEntries(Object.entries(r.hands).map(([sid, h]) => [sid, h.length])),
+      stood: r.stood ? [...r.stood] : []
+    };
+  }
+  return base;
 }
 
 function cardsBroadcast() {
@@ -708,6 +890,11 @@ function cardsSetPhase(phase, ms, next) {
   cardsBroadcast();
 }
 
+function cardsSendHand(sid) {
+  const r = cardTable.round;
+  if (r && r.hands[sid]) io.to(sid).emit('cardsMyHand', { roundId: r.id, hand: r.hands[sid] });
+}
+
 // Cộng phước đức cho người chơi (kể cả khi họ đã thoát: cộng vào phiên mới nếu đang online, không thì ghi DB)
 function creditPlayer(sid, ref, amount) {
   if (!amount) return;
@@ -720,19 +907,25 @@ function creditPlayer(sid, ref, amount) {
 }
 
 function cardsMaybeStart() {
-  if (cardTable.phase !== 'waiting' || seatedCount() < CARDS_PLAYERS) return;
+  if (cardTable.phase !== 'waiting' || seatedCount() < cardsMinPlayers()) return;
   cardsSetPhase('starting', CARDS_START_DELAY, cardsStartBetting);
 }
 
 function cardsStartBetting() {
-  if (seatedCount() < CARDS_PLAYERS) { cardsSetPhase('waiting', 0); return; }
+  if (seatedCount() < cardsMinPlayers()) { cardTable.round = null; cardsSetPhase('waiting', 0); return; }
   cardTable.round = {
     id: Math.random().toString(36).slice(2, 10),
+    mode: cardTable.mode,
     stake: null, stakeAllIn: false, bets: {}, skipped: new Set(),
     hands: {}, evals: {}, forfeited: new Set(), refs: {}, results: null
   };
   cardsSetPhase('betting', CARDS_BET_MS, cardsDeal);
-  io.emit('systemNotice', '🃏 Chiếu bài 3 lá bên hồ sen đã đủ 4 người — người đặt đầu tiên chọn mức cược, mọi người theo ngang nhau!');
+  const msg = {
+    '3la': '🃏 Chiếu bài bên hồ sen bắt đầu ván BÀI 3 LÁ — người đặt đầu tiên chọn mức cược, mọi người theo ngang nhau!',
+    poker: '♠️ Chiếu bài bên hồ sen bắt đầu ván POKER — người đầu tiên chọn mức vào bàn, sau đó tố thoải mái!',
+    xidach: '🂡 Chiếu bài bên hồ sen bắt đầu ván XÌ DÁCH với Nhà Cái — mỗi người tự đặt cược!'
+  }[cardTable.mode];
+  io.emit('systemNotice', msg);
 }
 
 function cardsRefundAll() {
@@ -745,18 +938,26 @@ function cardsRefundAll() {
 function cardsDeal() {
   const r = cardTable.round;
   const players = Object.keys(r.bets).filter((sid) => !r.forfeited.has(sid));
-  if (players.length < 2) {
+  const minBettors = r.mode === 'xidach' ? 1 : 2;
+  if (players.length < minBettors) {
     cardsRefundAll();
-    io.emit('systemNotice', '🃏 Không đủ 2 người đặt cược — ván bài bị hủy, đã hoàn lại tiền cược.');
+    if (minBettors > 1 && players.length) io.emit('systemNotice', '🃏 Không đủ 2 người đặt cược — ván bài bị hủy, đã hoàn lại tiền cược.');
     cardTable.round = null;
     cardsAfterRound();
     return;
   }
-  const deck = shuffledDeck();
-  for (const sid of Object.keys(r.bets)) {
-    r.hands[sid] = [deck.pop(), deck.pop(), deck.pop()];
+  // Giữ thứ tự theo ghế
+  r.order = cardTable.seats.filter((sid) => r.bets[sid] !== undefined);
+  for (const sid of Object.keys(r.bets)) if (!r.order.includes(sid)) r.order.push(sid);
+  const need = { '3la': 3 * r.order.length, poker: 2 * r.order.length + 5, xidach: 5 * r.order.length + 5 }[r.mode];
+  r.deck = shuffledDeck(Math.max(1, Math.ceil(need / 52)));
+  if (r.mode === 'poker') return pokerStart();
+  if (r.mode === 'xidach') return xidachStart();
+
+  for (const sid of r.order) {
+    r.hands[sid] = [r.deck.pop(), r.deck.pop(), r.deck.pop()];
     r.evals[sid] = evaluateHand(r.hands[sid]);
-    io.to(sid).emit('cardsMyHand', { roundId: r.id, hand: r.hands[sid] });
+    cardsSendHand(sid);
   }
   cardsSetPhase('peek', CARDS_PEEK_MS, cardsSettle);
 }
@@ -767,77 +968,353 @@ function cardsSettle() {
   const payout = {};
   for (const sid of sids) payout[sid] = 0;
 
-  // Mọi người cược ngang nhau → người bài cao nhất (không bỏ chạy) ăn hết pot
   const pot = sids.reduce((s, sid) => s + r.bets[sid], 0);
   const contenders = sids.filter((sid) => !r.forfeited.has(sid));
   if (contenders.length) {
     const best = contenders.reduce((a, b) => (compareHands(r.evals[b], r.evals[a]) > 0 ? b : a));
     payout[best] = pot;
   } else {
-    for (const sid of sids) payout[sid] = r.bets[sid]; // ai cũng bỏ chạy → hoàn lại
+    for (const sid of sids) payout[sid] = r.bets[sid];
   }
+  cardsFinish(payout, (w, sid) => `🃏 Bài 3 Lá: ${w.name} thắng với ${r.evals[sid].name}, ăn ${w.net} phước đức!`);
+}
 
+// Trả thưởng + chuyển sang màn kết quả
+function cardsFinish(payout, noticeFn) {
+  const r = cardTable.round;
+  clearTimeout(cardTable.timer);
   r.results = {};
   let bigWinner = null;
-  for (const sid of sids) {
-    creditPlayer(sid, r.refs[sid], payout[sid]);
-    const net = payout[sid] - r.bets[sid];
+  for (const sid of Object.keys(r.bets)) {
+    const pay = payout[sid] || 0;
+    creditPlayer(sid, r.refs[sid], pay);
+    const net = pay - r.bets[sid];
     r.results[sid] = { net, name: r.refs[sid].displayName || r.refs[sid].username };
     if (!bigWinner || net > r.results[bigWinner].net) bigWinner = sid;
   }
   scheduleWorldSync();
-
-  const w = r.results[bigWinner];
-  const ev = r.evals[bigWinner];
-  if (w && w.net > 0) {
-    const handName = ev.baTien ? 'BA TIÊN' : `${ev.points} nút`;
-    io.emit('systemNotice', `🃏 Chiếu bài 3 lá: ${w.name} thắng với ${handName}, ăn ${w.net} phước đức!`);
-  }
+  const w = bigWinner && r.results[bigWinner];
+  if (w && w.net > 0 && noticeFn) io.emit('systemNotice', noticeFn(w, bigWinner));
   cardsSetPhase('result', CARDS_RESULT_MS, () => {
     cardTable.round = null;
     cardsAfterRound();
   });
 }
 
-// Ai trên chiếu cũng đã theo hoặc bỏ → chia bài ngay, không chờ hết giờ
+// Ai trên chiếu cũng đã đặt hoặc bỏ → chia bài ngay, không chờ hết giờ
 function cardsCheckAllDecided() {
   const r = cardTable.round;
   if (!r || cardTable.phase !== 'betting') return;
-  const seated = cardTable.seats.filter(Boolean);
-  if (seated.every((sid) => r.bets[sid] !== undefined || r.skipped.has(sid))) cardsDeal();
+  if (cardTable.seats.length && cardTable.seats.every((sid) => r.bets[sid] !== undefined || r.skipped.has(sid))) cardsDeal();
   else cardsBroadcast();
 }
 
 function cardsAfterRound() {
   cardTable.phase = 'waiting';
-  if (seatedCount() >= CARDS_PLAYERS) cardsStartBetting();
+  if (seatedCount() >= cardsMinPlayers()) cardsStartBetting();
   else cardsSetPhase('waiting', 0);
 }
 
-// Rời chiếu (đứng dậy / thoát game)
+// ---------- POKER ----------
+function pokerStart() {
+  const r = cardTable.round;
+  r.board = [];
+  r.folded = new Set();
+  r.allIn = new Set();
+  for (const sid of r.order) {
+    r.hands[sid] = [r.deck.pop(), r.deck.pop()];
+    cardsSendHand(sid);
+    const p = gameState.players[sid];
+    if (!p || p.merit <= 0) r.allIn.add(sid);
+  }
+  pokerNewStreet('preflop');
+}
+
+function pokerActive(sid) {
+  const r = cardTable.round;
+  return !r.folded.has(sid) && !r.allIn.has(sid);
+}
+
+function pokerNewStreet(street) {
+  const r = cardTable.round;
+  r.street = street;
+  r.streetBet = {};
+  for (const sid of r.order) r.streetBet[sid] = 0;
+  r.currentBet = 0;
+  r.minRaise = Math.max(1, r.stake);
+  r.acted = new Set();
+  if (street === 'flop') r.board.push(r.deck.pop(), r.deck.pop(), r.deck.pop());
+  if (street === 'turn' || street === 'river') r.board.push(r.deck.pop());
+  pokerAdvance(-1);
+}
+
+function pokerNeedsAct(sid) {
+  const r = cardTable.round;
+  return pokerActive(sid) && (!r.acted.has(sid) || r.streetBet[sid] < r.currentBet);
+}
+
+function pokerAdvance(fromIdx) {
+  const r = cardTable.round;
+  const live = r.order.filter((sid) => !r.folded.has(sid));
+  if (live.length <= 1) return pokerShowdown();
+
+  const n = r.order.length;
+  for (let k = 1; k <= n; k++) {
+    const sid = r.order[(fromIdx + k + n) % n];
+    if (pokerNeedsAct(sid)) {
+      r.turn = sid;
+      cardsSetPhase('playing', CARDS_TURN_MS, () => pokerAutoAct(sid));
+      return;
+    }
+  }
+  // Hết vòng cược
+  r.turn = null;
+  const canBet = live.filter((sid) => !r.allIn.has(sid));
+  if (r.street === 'river' || canBet.length <= 1) {
+    while (r.board.length < 5) r.board.push(r.deck.pop());
+    return pokerShowdown();
+  }
+  pokerNewStreet({ preflop: 'flop', flop: 'turn', turn: 'river' }[r.street]);
+}
+
+function pokerAutoAct(sid) {
+  const r = cardTable.round;
+  if (!r || r.turn !== sid) return;
+  pokerApply(sid, { type: r.streetBet[sid] >= r.currentBet ? 'check' : 'fold' });
+}
+
+// Trả về chuỗi lỗi nếu hành động không hợp lệ
+function pokerApply(sid, action) {
+  const r = cardTable.round;
+  const p = gameState.players[sid];
+  const type = action && action.type;
+  const merit = p ? p.merit : 0;
+  const toCall = r.currentBet - r.streetBet[sid];
+  let pay = 0;
+
+  if (type === 'fold') {
+    r.folded.add(sid);
+  } else if (type === 'check') {
+    if (toCall > 0) return `Phải theo ${toCall} hoặc bỏ bài.`;
+  } else if (type === 'call') {
+    if (toCall <= 0) return 'Không có gì để theo — hãy bấm Xem.';
+    pay = Math.min(toCall, merit);
+  } else if (type === 'raise' || type === 'allin') {
+    let target;
+    if (type === 'allin') {
+      target = r.streetBet[sid] + merit;
+      if (merit <= 0) return 'Bạn không còn phước đức.';
+    } else {
+      target = Math.floor(Number(action.amount));
+      if (!Number.isFinite(target)) return 'Số tố không hợp lệ.';
+      const minTarget = r.currentBet + r.minRaise;
+      if (target < minTarget) return `Phải tố lên ít nhất ${minTarget}.`;
+      if (target - r.streetBet[sid] > merit) return `Bạn chỉ có ${merit} phước đức — không đủ tố lên ${target}.`;
+    }
+    pay = target - r.streetBet[sid];
+    if (target > r.currentBet) {
+      const raiseBy = target - r.currentBet;
+      if (raiseBy >= r.minRaise) r.minRaise = raiseBy;
+      r.currentBet = target;
+      r.acted = new Set(); // mở lại vòng cược cho người khác
+    }
+  } else {
+    return 'Hành động không hợp lệ.';
+  }
+
+  if (pay > 0 && p) {
+    p.merit -= pay;
+    dirtyPlayers.add(sid);
+    r.streetBet[sid] += pay;
+    r.bets[sid] += pay;
+    if (p.merit <= 0) r.allIn.add(sid);
+  }
+  r.acted.add(sid);
+  if (type === 'allin' || (pay > 0 && r.allIn.has(sid))) {
+    io.emit('systemNotice', `♠️🔥 ${pkName(sid)} ALL IN poker (tổng ${r.bets[sid]} phước đức)!`);
+  }
+  pokerAdvance(r.order.indexOf(sid));
+  scheduleWorldSync();
+  return null;
+}
+
+function pokerShowdown() {
+  const r = cardTable.round;
+  r.turn = null;
+  const live = r.order.filter((sid) => !r.folded.has(sid));
+  const payout = {};
+  r.winners = [];
+  r.hidden = new Set(r.order.filter((sid) => r.folded.has(sid)));
+
+  if (live.length === 1) {
+    // Mọi người khác bỏ bài → người còn lại ăn hết, không cần lật bài
+    payout[live[0]] = Object.values(r.bets).reduce((s, v) => s + v, 0);
+    r.winners = [live[0]];
+    r.hidden.add(live[0]);
+    r.evals[live[0]] = { name: 'Thắng (mọi người bỏ bài)' };
+  } else {
+    for (const sid of live) r.evals[sid] = pokerBest([...r.hands[sid], ...r.board]);
+    // Chia pot chính + pot phụ theo mức góp của từng người
+    const levels = [...new Set(Object.values(r.bets))].filter((v) => v > 0).sort((a, b) => a - b);
+    let prev = 0;
+    for (const lvl of levels) {
+      let amount = 0;
+      for (const sid of Object.keys(r.bets)) amount += Math.max(0, Math.min(r.bets[sid], lvl) - prev);
+      let eligible = live.filter((sid) => r.bets[sid] >= lvl);
+      if (!eligible.length) eligible = live;
+      let best = [];
+      for (const sid of eligible) {
+        if (!best.length) { best = [sid]; continue; }
+        const d = cmpRank(r.evals[sid].rank, r.evals[best[0]].rank);
+        if (d > 0) best = [sid];
+        else if (d === 0) best.push(sid);
+      }
+      const share = Math.floor(amount / best.length);
+      best.forEach((sid, i) => {
+        payout[sid] = (payout[sid] || 0) + share + (i === 0 ? amount - share * best.length : 0);
+        if (!r.winners.includes(sid)) r.winners.push(sid);
+      });
+      prev = lvl;
+    }
+  }
+  cardsFinish(payout, (w, sid) => `♠️ Poker: ${w.name} thắng với ${r.evals[sid].name}, ăn ${w.net} phước đức!`);
+}
+
+// ---------- XÌ DÁCH ----------
+function xidachStart() {
+  const r = cardTable.round;
+  r.stood = new Set();
+  r.dealer = [r.deck.pop(), r.deck.pop()];
+  for (const sid of r.order) {
+    r.hands[sid] = [r.deck.pop(), r.deck.pop()];
+    cardsSendHand(sid);
+    if (xidachEval(r.hands[sid]).tier >= 4) r.stood.add(sid); // Xì Bàng / Xì Dách tự dằn
+  }
+  const de = xidachEval(r.dealer);
+  if (de.tier >= 4) {
+    io.emit('systemNotice', `🂡 Nhà Cái có ${de.name}! Lật bài ngay.`);
+    return xidachSettle();
+  }
+  xidachNextTurn(-1);
+}
+
+function xidachNextTurn(fromIdx) {
+  const r = cardTable.round;
+  for (let i = fromIdx + 1; i < r.order.length; i++) {
+    const sid = r.order[i];
+    if (!r.stood.has(sid) && !r.forfeited.has(sid)) {
+      r.turn = sid;
+      cardsSetPhase('playing', CARDS_TURN_MS, () => xidachAutoAct(sid));
+      return;
+    }
+  }
+  r.turn = null;
+  xidachDealerPlay();
+}
+
+function xidachAutoAct(sid) {
+  const r = cardTable.round;
+  if (!r || r.turn !== sid) return;
+  while (r.hands[sid].length < 5 && xidachValue(r.hands[sid]) < 16) r.hands[sid].push(r.deck.pop());
+  cardsSendHand(sid);
+  r.stood.add(sid);
+  xidachNextTurn(r.order.indexOf(sid));
+}
+
+function xidachApply(sid, type) {
+  const r = cardTable.round;
+  const hand = r.hands[sid];
+  if (type === 'hit') {
+    hand.push(r.deck.pop());
+    cardsSendHand(sid);
+    const v = xidachValue(hand);
+    if (v > 21 || hand.length >= 5 || v === 21) {
+      r.stood.add(sid);
+      xidachNextTurn(r.order.indexOf(sid));
+      return null;
+    }
+    cardsSetPhase('playing', CARDS_TURN_MS, () => xidachAutoAct(sid)); // làm mới thời gian
+    return null;
+  }
+  if (type === 'stand') {
+    if (xidachValue(hand) < 16) return 'Chưa đủ tuổi (dưới 16 điểm) — phải rút thêm!';
+    r.stood.add(sid);
+    xidachNextTurn(r.order.indexOf(sid));
+    return null;
+  }
+  return 'Hành động không hợp lệ.';
+}
+
+function xidachDealerPlay() {
+  const r = cardTable.round;
+  while (r.dealer.length < 5 && xidachValue(r.dealer) < 17) r.dealer.push(r.deck.pop());
+  xidachSettle();
+}
+
+function xidachSettle() {
+  const r = cardTable.round;
+  r.turn = null;
+  r.dealerEval = xidachEval(r.dealer);
+  const payout = {};
+  for (const sid of r.order) {
+    const pe = xidachEval(r.hands[sid]);
+    r.evals[sid] = pe;
+    if (r.forfeited.has(sid)) { payout[sid] = 0; continue; }
+    const out = xidachOutcome(pe, r.dealerEval);
+    payout[sid] = out < 0 ? 0 : r.bets[sid] * (1 + out);
+  }
+  cardsFinish(payout, (w, sid) => `🂡 Xì Dách: ${w.name} thắng Nhà Cái với ${r.evals[sid].name}, ăn ${w.net} phước đức!`);
+}
+
+// ---------- Rời chiếu (đứng dậy / thoát game) ----------
+// Đang giữa ván (đã chia bài, chưa bỏ bài) thì không được đứng dậy
+function cardsInActiveHand(sid) {
+  const r = cardTable.round;
+  if (!r || r.hands[sid] === undefined || r.forfeited.has(sid)) return false;
+  if (cardTable.phase === 'peek') return true;
+  if (cardTable.phase !== 'playing') return false;
+  if (r.mode === 'poker') return !r.folded.has(sid);
+  return true;
+}
+
 function cardsLeaveSeat(sid) {
   const idx = cardTable.seats.indexOf(sid);
   if (idx === -1) return false;
-  cardTable.seats[idx] = null;
+  cardTable.seats.splice(idx, 1);
   const p = gameState.players[sid];
   if (p) p.seat = null;
+  cardsRelayoutSeats();
 
   const r = cardTable.round;
+  let advanced = false;
   if (r && r.bets[sid] !== undefined) {
     if (cardTable.phase === 'betting') {
       creditPlayer(sid, r.refs[sid], r.bets[sid]); // chưa chia bài → hoàn tiền
       delete r.bets[sid];
-      if (!Object.keys(r.bets).length) { r.stake = null; r.stakeAllIn = false; } // không còn ai cược → chọn lại mức
-    } else if (cardTable.phase === 'peek') {
-      r.forfeited.add(sid); // đã chia bài mà bỏ chạy → mất cược, không được thắng
+      if (!Object.keys(r.bets).length) { r.stake = null; r.stakeAllIn = false; }
+    } else if (cardTable.phase === 'peek' || cardTable.phase === 'playing') {
+      r.forfeited.add(sid); // đã chia bài mà bỏ chạy → mất cược
+      if (cardTable.phase === 'playing') {
+        if (r.mode === 'poker') {
+          r.folded.add(sid);
+          if (r.turn === sid) { pokerAdvance(r.order.indexOf(sid)); advanced = true; }
+          else if (r.order.filter((s) => !r.folded.has(s)).length <= 1) { pokerShowdown(); advanced = true; }
+        } else if (r.mode === 'xidach') {
+          r.stood.add(sid);
+          if (r.turn === sid) { xidachNextTurn(r.order.indexOf(sid)); advanced = true; }
+        }
+      }
     }
   }
-  if (cardTable.phase === 'starting' && seatedCount() < CARDS_PLAYERS) {
-    cardsSetPhase('waiting', 0);
-  } else if (cardTable.phase === 'betting') {
-    cardsCheckAllDecided();
-  } else {
-    cardsBroadcast();
+  if (!advanced) {
+    if (cardTable.phase === 'starting' && seatedCount() < cardsMinPlayers()) {
+      cardsSetPhase('waiting', 0);
+    } else if (cardTable.phase === 'betting') {
+      if (!seatedCount()) { cardsRefundAll(); cardTable.round = null; cardsSetPhase('waiting', 0); }
+      else cardsCheckAllDecided();
+    } else {
+      cardsBroadcast();
+    }
   }
   scheduleWorldSync();
   return true;
@@ -1110,7 +1587,6 @@ io.on('connection', (socket) => {
         sweepMult: sweepMultiplier(p),
         santa: santaPayload(),
         cardMat: CARD_MAT,
-        cardSeats: CARD_SEATS,
         cardsState: cardsPayload(),
         passwordJustCreated
       });
@@ -1295,14 +1771,13 @@ io.on('connection', (socket) => {
     scheduleWorldSync();
   });
 
-  // 🃏 Ngồi vào / đứng dậy khỏi chiếu bài (bấm C để bật/tắt)
+  // 🃏 Ngồi vào / đứng dậy khỏi chiếu bài (bấm C để bật/tắt) — không giới hạn số người
   socket.on('cardsSit', () => {
     const p = gameState.players[socket.id];
     if (!p || p.inToilet) return;
     if (cardTable.seats.includes(socket.id)) {
-      const r = cardTable.round;
-      if (cardTable.phase === 'peek' && r && r.bets[socket.id] !== undefined) {
-        socket.emit('actionError', '🃏 Bài đã chia — bạn phải chờ lật bài xong mới được đứng dậy (thoát giữa ván sẽ mất cược).');
+      if (cardsInActiveHand(socket.id)) {
+        socket.emit('actionError', '🃏 Bạn đang trong ván — phải chờ xong ván (hoặc bỏ bài) mới được đứng dậy (thoát giữa ván sẽ mất cược).');
         return;
       }
       cardsLeaveSeat(socket.id);
@@ -1313,25 +1788,42 @@ io.on('connection', (socket) => {
       socket.emit('actionError', '🃏 Hãy đi lại gần chiếu bài trước tượng Phật để ngồi chơi!');
       return;
     }
-    const idx = cardTable.seats.indexOf(null);
-    if (idx === -1) {
-      socket.emit('actionError', '🃏 Chiếu bài đã đủ 4 người, vui lòng chờ.');
-      return;
-    }
-    cardTable.seats[idx] = socket.id;
-    p.seat = idx;
-    p.x = CARD_SEATS[idx].x;
-    p.y = CARD_SEATS[idx].y;
-    p.facing = CARD_SEATS[idx].x > CARD_MAT.x ? 'left' : 'right';
-    movedPlayers.add(socket.id);
+    cardTable.seats.push(socket.id);
+    cardsRelayoutSeats();
     cardsBroadcast();
     cardsMaybeStart();
     scheduleWorldSync();
   });
 
-  // Đặt cược ngang nhau:
-  //   - Chưa có mức cược: người đầu tiên chọn mức (số bất kỳ) hoặc ALL IN (= toàn bộ phước đức của mình)
-  //   - Đã có mức cược: "Theo" đúng mức đó (phải đủ phước đức), hoặc "Bỏ ván"
+  // Đổi trò chơi trên chiếu: '3la' | 'poker' | 'xidach' (chỉ khi chưa ai đặt cược)
+  socket.on('cardsMode', (mode) => {
+    if (!CARD_MODES[mode] || !cardTable.seats.includes(socket.id)) return;
+    if (mode === cardTable.mode) return;
+    const r = cardTable.round;
+    const ph = cardTable.phase;
+    const canChange = ph === 'waiting' || ph === 'starting' || (ph === 'betting' && r && !Object.keys(r.bets).length);
+    if (!canChange) {
+      socket.emit('actionError', '🃏 Đã có người đặt cược / đang chơi — chờ hết ván mới đổi trò được.');
+      return;
+    }
+    cardTable.mode = mode;
+    io.emit('systemNotice', `🃏 ${pkName(socket.id)} đổi chiếu bài sang ${CARD_MODES[mode].name}.`);
+    if (ph === 'betting') {
+      cardTable.round = null;
+      cardsStartBetting();
+    } else if (ph === 'starting' && seatedCount() < cardsMinPlayers()) {
+      cardsSetPhase('waiting', 0);
+    } else if (ph === 'waiting') {
+      cardsBroadcast();
+      cardsMaybeStart();
+    } else {
+      cardsBroadcast();
+    }
+  });
+
+  // Đặt cược:
+  //   - 3 Lá / Poker: người đầu tiên chọn mức (hoặc ALL IN), những người sau "Theo" đúng mức đó
+  //   - Xì Dách: mỗi người tự đặt mức riêng (hoặc ALL IN)
   socket.on('cardsBet', (payload) => {
     const p = gameState.players[socket.id];
     const r = cardTable.round;
@@ -1341,10 +1833,10 @@ io.on('connection', (socket) => {
       return;
     }
 
+    const allIn = Boolean(payload && payload.allIn);
     let amount;
     let settingStake = false;
-    if (r.stake == null) {
-      const allIn = Boolean(payload && payload.allIn);
+    if (r.mode === 'xidach' || r.stake == null) {
       amount = allIn ? p.merit : Math.floor(Number(payload && payload.amount));
       if (!Number.isFinite(amount) || amount < 1) {
         socket.emit('actionError', allIn ? 'Bạn không còn phước đức để All in.' : 'Mức cược tối thiểu là 1 phước đức.');
@@ -1354,9 +1846,11 @@ io.on('connection', (socket) => {
         socket.emit('actionError', `Bạn chỉ có ${p.merit} phước đức, không đủ để cược ${amount}.`);
         return;
       }
-      r.stake = amount;
-      r.stakeAllIn = allIn;
-      settingStake = true;
+      if (r.mode !== 'xidach') {
+        r.stake = amount;
+        r.stakeAllIn = allIn;
+        settingStake = true;
+      }
     } else {
       // Bấm "Chọn mức cược" cùng lúc với người khác → không tự động theo mức của họ
       if (payload && (payload.allIn || payload.amount !== undefined)) {
@@ -1376,9 +1870,12 @@ io.on('connection', (socket) => {
     r.bets[socket.id] = amount;
     r.refs[socket.id] = p;
     if (settingStake) {
+      const what = r.mode === 'poker' ? 'mức vào bàn Poker' : 'mức cược Bài 3 Lá';
       io.emit('systemNotice', r.stakeAllIn
         ? `🃏🔥 ${p.displayName} ALL IN ${amount} phước đức! Ai dám theo?`
-        : `🃏 ${p.displayName} chọn mức cược ${amount} phước đức cho ván này — mời theo!`);
+        : `🃏 ${p.displayName} chọn ${what} ${amount} phước đức — mời theo!`);
+    } else if (r.mode === 'xidach' && allIn) {
+      io.emit('systemNotice', `🂡🔥 ${p.displayName} ALL IN ${amount} phước đức với Nhà Cái!`);
     }
     cardsCheckAllDecided();
     scheduleWorldSync();
@@ -1391,6 +1888,18 @@ io.on('connection', (socket) => {
     if (r.bets[socket.id] !== undefined) return;
     r.skipped.add(socket.id);
     cardsCheckAllDecided();
+  });
+
+  // Hành động trong ván Poker / Xì Dách (đến lượt mình)
+  //   Poker: { type: 'fold' | 'check' | 'call' | 'raise' (amount = tố lên tổng) | 'allin' }
+  //   Xì Dách: { type: 'hit' | 'stand' }
+  socket.on('cardsAction', (action) => {
+    const r = cardTable.round;
+    if (!r || cardTable.phase !== 'playing' || r.turn !== socket.id) return;
+    const err = r.mode === 'poker'
+      ? pokerApply(socket.id, action || {})
+      : (r.mode === 'xidach' ? xidachApply(socket.id, action && action.type) : null);
+    if (err) socket.emit('actionError', `🃏 ${err}`);
   });
 
   // 🚽 Vào / ra nhà vệ sinh (bấm F để bật/tắt)

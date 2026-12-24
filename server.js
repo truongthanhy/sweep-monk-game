@@ -146,24 +146,24 @@ const FORTUNE_TREE = { x: 930, y: 390, radius: 75 };
 const BUDDHA_STATUE = { x: 775, y: 372, radius: 70 };
 // Nhà vệ sinh góc trái dưới sân chùa
 const TOILET = { x: 222, y: 585, radius: 70 };
-// 🎄 Cây thông Giáng Sinh góc phải dưới sân chùa
+// 🌼 Cây mai ngày Tết góc phải dưới sân chùa — hái lì xì mỗi ngày
 const XMAS_TREE = { x: 990, y: 585, radius: 70 };
 
-// Quà Giáng Sinh: mỗi người bốc 1 lần mỗi năm. weight = tỉ lệ ra quà (càng lớn càng dễ trúng)
+// Lì xì cây mai: mỗi người hái 1 lần MỖI NGÀY. weight = tỉ lệ (càng lớn càng dễ trúng)
 const XMAS_GIFTS = [
-  { label: '+500 Phước Đức', add: 500, weight: 34 },
-  { label: '+1.000 Phước Đức', add: 1000, weight: 26 },
-  { label: 'x2 Phước Đức', mult: 2, weight: 18 },
-  { label: 'x3 Phước Đức', mult: 3, weight: 10 },
-  { label: '+10.000 Phước Đức', add: 10000, weight: 8 },
-  { label: 'x5 Phước Đức', mult: 5, weight: 4 }
+  { label: 'Lì xì 500', add: 500, weight: 34 },
+  { label: 'Lì xì 1.000', add: 1000, weight: 28 },
+  { label: 'Lì xì 2.000', add: 2000, weight: 18 },
+  { label: 'Lì xì 5.000', add: 5000, weight: 12 },
+  { label: 'Lì xì 10.000', add: 10000, weight: 6 },
+  { label: 'Lộc x2 Phước Đức', mult: 2, weight: 2 }
 ];
 const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +100 để người 0 điểm không bị trắng tay
 const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
 const VN_OFFSET_MS = 7 * 3600 * 1000; // giờ Việt Nam (UTC+7), server Render chạy giờ UTC
 
-// 🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang, thả quà mỗi ngày lúc 12h00 và 18h00 (giờ VN) ± 5 phút (mùa Giáng Sinh)
-// Thử nghiệm: đặt biến môi trường SANTA_TEST=on để Noel bay qua mỗi 1 phút
+// 🧧 Sư Trụ Trì cưỡi mây bay ngang, rải lì xì mỗi ngày lúc 12h00 và 18h00 (giờ VN) ± 5 phút (mùa Tết)
+// Thử nghiệm: đặt biến môi trường SANTA_TEST=on để Trụ Trì bay qua mỗi 1 phút
 const SANTA_TEST = String(process.env.SANTA_TEST || '').toLowerCase() === 'on';
 const SANTA_HOURS_VN = [12, 18];    // giờ bay qua mỗi ngày
 const SANTA_JITTER_MS = 5 * 60000;  // lệch ngẫu nhiên ± 5 phút
@@ -172,7 +172,7 @@ const SANTA_GIFT_TTL = 90000;       // quà nằm trên sân tối đa 90 giây 
 const SANTA_GIFT_MIN = 10000;
 const SANTA_GIFT_MAX = 50000;
 const SANTA_PICK_REACH = 70;        // khoảng cách nhặt quà (có bù trễ mạng)
-const SCREEN_W = 1200;              // bề rộng canvas client (để tính lúc tuần lộc bay qua)
+const SCREEN_W = 1200;              // bề rộng canvas client (để tính lúc Trụ Trì bay qua)
 
 // 🃏 Chiếu bài cạnh hồ sen — 3 Lá / Poker / Xì Dách, không giới hạn số người
 const CARD_MAT = { x: 455, y: 500, radius: 75 };
@@ -316,11 +316,18 @@ function listAvailableTracks() {
 }
 
 // ==================== CẤP BẬC (TÍNH TRONG BỘ NHỚ) ====================
+// Hạng 2 & 3 bảng xếp hạng (username thường → 2 | 3), cập nhật trong computeStandings
+let currentPodium = new Map();
+
 function getRankInfo(userRow, abbotUsername) {
-  const isAbbot = Boolean(abbotUsername && String(userRow.username).toLowerCase() === abbotUsername);
+  const uname = String(userRow.username).toLowerCase();
+  const isAbbot = Boolean(abbotUsername && uname === abbotUsername);
   if (isAbbot) {
     return { isAbbot: true, rankKey: 'abbot', title: '👑 Sư Trụ Trì', outfit: 'abbot', pointsPerSweep: 25 };
   }
+  const place = currentPodium.get(uname);
+  if (place === 2) return { isAbbot: false, rankKey: 'rank2', title: '🥈 Thượng Tọa', outfit: 'rank2', pointsPerSweep: 15 };
+  if (place === 3) return { isAbbot: false, rankKey: 'rank3', title: '🥉 Đại Đức', outfit: 'rank3', pointsPerSweep: 15 };
   if (Number(userRow.merit) >= 200) {
     return { isAbbot: false, rankKey: 'senior', title: '🧘‍♂️ Sư Thầy', outfit: 'saffron', pointsPerSweep: 15 };
   }
@@ -350,6 +357,11 @@ function computeStandings() {
   const abbotUsername = top && top.merit >= 500 ? top.username.toLowerCase() : null;
 
   all.sort((a, b) => b.merit - a.merit || b.sweeps - a.sweeps || a.id - b.id);
+
+  // Hạng 2 & 3: 2 người đứng sau Trụ Trì (cần ≥ 200 công đức)
+  const rest = abbotUsername ? all.filter((r) => r.username.toLowerCase() !== abbotUsername) : all.slice(1);
+  currentPodium = new Map();
+  rest.slice(0, 2).forEach((r, i) => { if (r.merit >= 200) currentPodium.set(r.username.toLowerCase(), i + 2); });
   const leaderboard = all.slice(0, 15).map((r, idx) => {
     const rank = getRankInfo(r, abbotUsername);
     return {
@@ -526,12 +538,18 @@ function isWeekendVN() {
   return day === 0 || day === 6;
 }
 
-// Mùa Giáng Sinh: cả tháng 12. Có thể ép bật/tắt bằng biến môi trường XMAS_EVENT=on|off
+// Mùa Tết: tháng 12, 1, 2 (giờ VN). Có thể ép bật/tắt bằng biến môi trường XMAS_EVENT=on|off
 function isXmasSeason() {
   const flag = String(process.env.XMAS_EVENT || '').toLowerCase();
   if (flag === 'on') return true;
   if (flag === 'off') return false;
-  return vnDate().getUTCMonth() === 11;
+  return [11, 0, 1].includes(vnDate().getUTCMonth());
+}
+
+// Mã ngày VN dạng YYYYMMDD — lưu vào cột last_xmas_gift_year để hái lì xì mỗi ngày 1 lần
+function vnDayKey() {
+  const d = vnDate();
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
 }
 
 function sweepMultiplier(p) {
@@ -548,7 +566,7 @@ function pickXmasGift() {
   return XMAS_GIFTS[0];
 }
 
-// ==================== 🦌🎅 NOEL THẢ QUÀ ====================
+// ==================== 🧧 TRỤ TRÌ RẢI LÌ XÌ ====================
 let santaFlight = null;            // { startAt, dir }
 const santaGifts = new Map();      // id → { id, x, y, value, dropAt, expireAt, timer }
 
@@ -584,7 +602,7 @@ function scheduleSanta() {
       const slot = `${new Date(base + VN_OFFSET_MS).toISOString().slice(0, 10)}T${hour}`;
       if (slot === lastSantaSlot || base + SANTA_JITTER_MS <= now) continue; // đã bay hoặc đã qua khung
       const target = Math.max(now + 1000, base + (Math.random() * 2 - 1) * SANTA_JITTER_MS);
-      console.log(`🦌 Noel sẽ bay qua lúc ${new Date(target + VN_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ')} (giờ VN)`);
+      console.log(`🧧 Trụ Trì sẽ bay qua lúc ${new Date(target + VN_OFFSET_MS).toISOString().slice(0, 16).replace('T', ' ')} (giờ VN)`);
       setTimeout(() => runSantaFlyby(slot), target - now);
       return;
     }
@@ -604,7 +622,7 @@ function runSantaFlyby(slot) {
   for (let i = 0; i < count; i++) {
     const x = WORLD.minX + 40 + Math.random() * (WORLD.maxX - WORLD.minX - 80);
     const y = WORLD.minY + 30 + Math.random() * (WORLD.maxY - WORLD.minY - 50);
-    // Xe tuần lộc bay từ -200 → SCREEN_W+200; quà rơi đúng lúc xe bay ngang vị trí x
+    // Trụ Trì bay từ -200 → SCREEN_W+200; lì xì rơi đúng lúc bay ngang vị trí x
     const progress = dir === 1 ? (x + 200) / (SCREEN_W + 400) : (SCREEN_W + 200 - x) / (SCREEN_W + 400);
     const dropAt = now + progress * SANTA_FLY_MS;
     const value = Math.round((SANTA_GIFT_MIN + Math.random() * (SANTA_GIFT_MAX - SANTA_GIFT_MIN)) / 1000) * 1000;
@@ -617,7 +635,7 @@ function runSantaFlyby(slot) {
   }
 
   io.emit('santaFlyby', santaPayload());
-  io.emit('systemNotice', `🦌🎅 Ông già Noel cưỡi tuần lộc bay ngang chùa, thả xuống ${count} hộp quà (10.000–50.000 phước đức)! Nhanh chân nhặt nào! 🎁`);
+  io.emit('systemNotice', `🧧 Sư Trụ Trì cưỡi mây bay ngang chùa, rải xuống ${count} bao lì xì (10.000–50.000 phước đức)! Nhanh chân nhặt nào! 🌼`);
 }
 
 // ==================== 🃏 CHIẾU BÀI: 3 LÁ · XÌ DÁCH · POKER ====================
@@ -1583,7 +1601,7 @@ io.on('connection', (socket) => {
         toiletState: toiletPayload(),
         xmasTree: XMAS_TREE,
         xmasActive: isXmasSeason(),
-        xmasOpened: p.lastXmasGiftYear === vnDate().getUTCFullYear(),
+        xmasOpened: p.lastXmasGiftYear === vnDayKey(),
         sweepMult: sweepMultiplier(p),
         santa: santaPayload(),
         cardMat: CARD_MAT,
@@ -1692,22 +1710,22 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 🎄 Bốc quà Giáng Sinh dưới cây thông — mỗi người 1 lần mỗi năm (lưu DB)
+  // 🌼 Hái lì xì cây mai — mỗi người 1 lần mỗi ngày (lưu DB)
   socket.on('openXmasGift', async () => {
     const p = gameState.players[socket.id];
     if (!p || p.inToilet || p.xmasOpening) return;
     try {
       if (!isXmasSeason()) {
-        socket.emit('actionError', '🎄 Cây thông chỉ phát quà trong mùa Giáng Sinh (tháng 12).');
+        socket.emit('actionError', '🌼 Cây mai chỉ có lì xì trong mùa Tết.');
         return;
       }
       if (!isNear(p, XMAS_TREE, 45)) {
-        socket.emit('actionError', '🎄 Hãy đi lại gần Cây Thông Giáng Sinh để bốc quà!');
+        socket.emit('actionError', '🌼 Hãy đi lại gần Cây Mai để hái lì xì!');
         return;
       }
-      const year = vnDate().getUTCFullYear();
+      const year = vnDayKey();
       if (p.lastXmasGiftYear === year) {
-        socket.emit('actionError', `🎁 Bạn đã bốc quà Giáng Sinh ${year} rồi. Hẹn mùa Noel năm sau nhé!`);
+        socket.emit('actionError', '🧧 Hôm nay bạn đã hái lì xì rồi. Mai quay lại nhé!');
         return;
       }
 
@@ -1719,8 +1737,8 @@ io.on('connection', (socket) => {
         .eq('id', p.dbId);
       p.xmasOpening = false;
       if (error) {
-        console.error('Lỗi lưu quà Giáng Sinh:', error.message);
-        socket.emit('actionError', 'Không lưu được quà Giáng Sinh (đã chạy file supabase-add-xmas.sql chưa?).');
+        console.error('Lỗi lưu lì xì:', error.message);
+        socket.emit('actionError', 'Không lưu được lì xì (đã chạy file supabase-add-xmas.sql chưa?).');
         return;
       }
       p.lastXmasGiftYear = year;
@@ -1739,7 +1757,7 @@ io.on('connection', (socket) => {
       }
 
       socket.emit('xmasGiftResult', { label: gift.label, bonus, newMerit: p.merit, year });
-      io.emit('systemNotice', `🎄 ${p.displayName} vừa bốc được quà Giáng Sinh "${gift.label}" (+${bonus} phước đức)! 🎁`);
+      io.emit('systemNotice', `🌼 ${p.displayName} vừa hái được "${gift.label}" trên cây mai (+${bonus} phước đức)! 🧧`);
       scheduleWorldSync();
     } catch (err) {
       p.xmasOpening = false;
@@ -1747,7 +1765,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  // 🎁 Nhặt quà Noel thả xuống — ai đến trước được trước
+  // 🧧 Nhặt lì xì Trụ Trì rải xuống — ai đến trước được trước
   socket.on('pickSantaGift', (giftId) => {
     const p = gameState.players[socket.id];
     if (!p || p.inToilet) return;
@@ -1767,7 +1785,7 @@ io.on('connection', (socket) => {
 
     io.emit('santaGiftTaken', { id: g.id, by: socket.id, value: g.value });
     socket.emit('santaGiftResult', { value: g.value, newMerit: p.merit });
-    io.emit('systemNotice', `🎁 ${p.displayName} đã nhặt được quà của ông già Noel: +${g.value} phước đức! 🎅`);
+    io.emit('systemNotice', `🧧 ${p.displayName} đã nhặt được lì xì của Sư Trụ Trì: +${g.value} phước đức!`);
     scheduleWorldSync();
   });
 

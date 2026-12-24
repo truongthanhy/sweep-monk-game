@@ -160,6 +160,9 @@ const XMAS_GIFTS = [
 ];
 const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +100 để người 0 điểm không bị trắng tay
 const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
+const BLESS_AMOUNT = 500;          // mỗi lần ban / trừ phước
+const BLESS_RANGE = 90;            // khoảng cách tối đa tới người được ban / trừ
+const BLESS_COOLDOWN_MS = 10000;   // thời gian hồi giữa 2 lần
 const VN_OFFSET_MS = 7 * 3600 * 1000; // giờ Việt Nam (UTC+7), server Render chạy giờ UTC
 
 // 🧧 Sư Trụ Trì cưỡi mây bay ngang, rải lì xì mỗi ngày lúc 12h00 và 18h00 (giờ VN) ± 5 phút (mùa Tết)
@@ -2189,6 +2192,38 @@ io.on('connection', (socket) => {
     }
   });
 
+  // 🪷 Ban phước / ⚡ Trừ phước — hạng 1: cả hai (thiền trượng), hạng 2: trừ, hạng 3: ban (pháp bảo)
+  socket.on('blessAction', (data) => {
+    const p = gameState.players[socket.id];
+    const kind = data && data.kind === 'curse' ? 'curse' : 'bless';
+    if (!p || p.inToilet) return;
+    const allowed = { abbot: ['bless', 'curse'], rank2: ['curse'], rank3: ['bless'] }[p.outfit] || [];
+    if (!allowed.includes(kind)) {
+      socket.emit('actionError', kind === 'bless' ? '🪷 Chỉ Sư Trụ Trì và Đại Đức (hạng 3) mới được ban phước.' : '⚡ Chỉ Sư Trụ Trì và Thượng Tọa (hạng 2) mới được trừ phước.');
+      return;
+    }
+    const now = Date.now();
+    if (p.blessReadyAt > now) {
+      socket.emit('actionError', `⏳ Pháp lực đang hồi, chờ ${Math.ceil((p.blessReadyAt - now) / 1000)} giây.`);
+      return;
+    }
+    const tid = String((data && data.target) || '');
+    const t = gameState.players[tid];
+    if (!t || tid === socket.id || t.inToilet || Math.hypot(p.x - t.x, p.y - t.y) > BLESS_RANGE) {
+      socket.emit('actionError', '🙏 Hãy đứng gần người cần ban / trừ phước.');
+      return;
+    }
+    const amount = kind === 'bless' ? BLESS_AMOUNT : Math.min(BLESS_AMOUNT, Math.max(0, t.merit));
+    t.merit += kind === 'bless' ? amount : -amount;
+    dirtyPlayers.add(tid);
+    p.blessReadyAt = now + BLESS_COOLDOWN_MS;
+    io.emit('blessFx', { from: socket.id, to: tid, kind, amount, outfit: p.outfit });
+    io.emit('systemNotice', kind === 'bless'
+      ? `🪷 ${p.displayName} ban phước cho ${t.displayName}: +${amount} phước đức!`
+      : `⚡ ${p.displayName} trừ phước ${t.displayName}: -${amount} phước đức!`);
+    scheduleWorldSync();
+  });
+
   socket.on('sendChatMessage', async (rawMsg) => {
     try {
       const p = gameState.players[socket.id];
@@ -2213,6 +2248,7 @@ io.on('connection', (socket) => {
       }
 
       io.emit('newChatMessage', {
+        sid: socket.id,
         username: p.username,
         displayName: p.displayName,
         rankLabel: p.title,

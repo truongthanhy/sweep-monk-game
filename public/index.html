@@ -1832,7 +1832,109 @@
       }
     }
 
-    socket.on('newChatMessage', appendChatMsg);
+    // 💬 Bong bóng chat trên đầu nhân vật
+    const chatBubbles = {}; // sid → { text, until }
+    socket.on('newChatMessage', (msg) => {
+      appendChatMsg(msg);
+      if (msg.sid) chatBubbles[msg.sid] = { text: msg.message || '', until: performance.now() + 7000 };
+    });
+    function wrapText(text, maxW) {
+      const words = String(text).split(/\s+/); const lines = []; let line = '';
+      for (const w of words) {
+        const test = line ? line + ' ' + w : w;
+        if (ctx.measureText(test).width > maxW && line) { lines.push(line); line = w; } else line = test;
+      }
+      if (line) lines.push(line);
+      if (lines.length > 3) { lines.length = 3; lines[2] += '…'; }
+      return lines;
+    }
+    function drawChatBubble(p, now) {
+      const b = chatBubbles[p.id];
+      if (!b) return;
+      if (now > b.until) { delete chatBubbles[p.id]; return; }
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (b.until - now) / 500);
+      ctx.font = '12px sans-serif';
+      const lines = wrapText(b.text, 170);
+      const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
+      const h = lines.length * 15 + 10;
+      const x = p.rx - w / 2, y = p.ry - 72 - h;
+      ctx.fillStyle = 'rgba(255, 251, 235, 0.96)';
+      ctx.strokeStyle = '#92400e'; ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, 8); else ctx.rect(x, y, w, h);
+      ctx.moveTo(p.rx - 6, y + h); ctx.lineTo(p.rx, y + h + 8); ctx.lineTo(p.rx + 6, y + h);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#451a03'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      lines.forEach((l, i) => ctx.fillText(l, p.rx, y + 6 + i * 15));
+      ctx.restore();
+    }
+
+    // 🪷 Ban phước / ⚡ Trừ phước
+    const blessFx = [];
+    socket.on('blessFx', (fx) => {
+      blessFx.push({ ...fx, start: performance.now() });
+      if (fx.to === myId) showToast(fx.kind === 'bless' ? `🪷 Bạn được ban phước +${fx.amount}!` : `⚡ Bạn bị trừ phước -${fx.amount}!`);
+    });
+    function myBlessPowers() {
+      const me = players[myId];
+      return me ? ({ abbot: ['bless', 'curse'], rank2: ['curse'], rank3: ['bless'] }[me.outfit] || []) : [];
+    }
+    function nearestTarget(range = 90) {
+      const me = players[myId]; let best = null, bd = range;
+      if (!me) return null;
+      for (const p of Object.values(players)) {
+        if (p.id === myId || p.inToilet) continue;
+        const d = Math.hypot(p.x - me.x, p.y - me.y);
+        if (d <= bd) { bd = d; best = p; }
+      }
+      return best;
+    }
+    function requestBless(kind) {
+      if (!myBlessPowers().includes(kind)) return;
+      const t = nearestTarget();
+      if (!t) { showToast('🙏 Hãy đứng gần một người để ban / trừ phước.'); return; }
+      socket.emit('blessAction', { target: t.id, kind });
+    }
+    function drawBlessFx(now) {
+      for (let i = blessFx.length - 1; i >= 0; i--) {
+        const fx = blessFx[i]; const t = (now - fx.start) / 1600;
+        const a = players[fx.from], b = players[fx.to];
+        if (t >= 1 || !b) { blessFx.splice(i, 1); continue; }
+        const bless = fx.kind === 'bless';
+        const col = bless ? '253, 224, 71' : '168, 85, 247';
+        ctx.save();
+        if (a && fx.outfit !== 'abbot' && t < 0.5) {
+          // Pháp bảo phóng tia sáng tới mục tiêu
+          ctx.strokeStyle = `rgba(${col}, ${1 - t * 2})`; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(a.rx, a.ry - 30);
+          if (bless) ctx.lineTo(b.rx, b.ry - 10);
+          else for (let k = 1; k <= 6; k++) ctx.lineTo(a.rx + (b.rx - a.rx) * k / 6 + (k < 6 ? (k % 2 ? 8 : -8) : 0), a.ry - 30 + (b.ry - a.ry + 20) * k / 6);
+          ctx.stroke();
+        }
+        if (fx.outfit === 'abbot' && t < 0.6) {
+          // Thiền trượng gõ gõ lên đầu
+          const tap = Math.abs(Math.sin(t * Math.PI * 5)) * 14;
+          ctx.translate(b.rx + 14, b.ry - 40 - tap); ctx.rotate(-0.5);
+          ctx.strokeStyle = '#a16207'; ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -44); ctx.stroke();
+          ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.ellipse(0, -52, 6, 9, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        // Vầng sáng / tia sét quanh mục tiêu
+        const r = 18 + t * 30;
+        ctx.strokeStyle = `rgba(${col}, ${1 - t})`; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(b.rx, b.ry - 5, r, 0, Math.PI * 2); ctx.stroke();
+        for (let k = 0; k < 8; k++) {
+          const ang = (k * Math.PI) / 4 + t * 2;
+          ctx.beginPath(); ctx.moveTo(b.rx + Math.cos(ang) * r * 0.6, b.ry - 5 + Math.sin(ang) * r * 0.6);
+          ctx.lineTo(b.rx + Math.cos(ang) * r, b.ry - 5 + Math.sin(ang) * r); ctx.stroke();
+        }
+        outlinedText(ctx, `${bless ? '🪷 +' : '⚡ -'}${fx.amount}`, b.rx, b.ry - 80 - t * 30, bless ? '#fde047' : '#d8b4fe', 'bold 16px sans-serif');
+        ctx.restore();
+      }
+    }
 
     function appendChatMsg(msg) {
       const box = document.getElementById('chatMessages');
@@ -1862,6 +1964,8 @@
         if (k === 'q') { e.preventDefault(); openPrayModal(); return; }
         if (k === 'f') requestUseToilet();
         if (k === 'g') requestXmasGift();
+        if (k === 'b') requestBless('bless');
+        if (k === 'v') requestBless('curse');
         if (k === 'c') requestCardsSit();
       }
       if (k in keys) {
@@ -1962,6 +2066,7 @@
       else if (dist(me, toilet) <= toilet.radius + 20) key = 'toilet';
       else if (dist(me, fortuneTree) <= fortuneTree.radius + 45) key = 'fortune';
       else if (xmasActive && !xmasOpened && dist(me, xmasTree) <= xmasTree.radius + 45) key = 'xmas';
+      else if (myBlessPowers().length && nearestTarget()) key = myBlessPowers().length === 2 ? 'bless2' : myBlessPowers()[0];
       if (key === lastContextKey) return;
       lastContextKey = key;
       const btn = document.getElementById('contextAction');
@@ -1971,6 +2076,9 @@
         toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
         fortune: ['🎋 Xem quẻ hôm nay (E)', requestDrawFortune],
         xmas: ['🧧 Hái lì xì cây mai (G)', requestXmasGift],
+        bless2: ['🪷 Ban phước (B) · ⚡ Trừ phước (V)', () => requestBless('bless')],
+        bless: ['🪷 Ban phước (B)', () => requestBless('bless')],
+        curse: ['⚡ Trừ phước (V)', () => requestBless('curse')],
         cards: ['🃏 Ngồi chiếu bài (C)', requestCardsSit],
         stand: ['🚶 Đứng dậy khỏi chiếu (C)', requestCardsSit],
         leave: ['🚪 Ra khỏi nhà vệ sinh (F)', requestUseToilet]
@@ -2196,6 +2304,8 @@
       const list = Object.values(players).sort((a, b) => a.ry - b.ry);
       for (const p of list) drawPlayer(p, now);
       drawTableCards();
+      if (blessFx.length) drawBlessFx(now);
+      for (const p of list) if (!p.inToilet) drawChatBubble(p, now);
 
       drawSanta(now); // bay trên cùng
     }

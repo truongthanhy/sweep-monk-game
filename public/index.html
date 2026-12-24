@@ -90,8 +90,8 @@
           <button onclick="requestDrawFortune()" class="bg-emerald-700 hover:bg-emerald-600 text-emerald-100 border border-emerald-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🎋 Quẻ Hôm Nay (E)
           </button>
-          <button id="xmasBtn" onclick="requestXmasGift()" class="hidden bg-red-700 hover:bg-red-600 text-red-50 border border-green-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
-            🎄 Bốc Quà (G)
+          <button id="xmasBtn" onclick="requestXmasGift()" class="hidden bg-red-700 hover:bg-red-600 text-red-50 border border-yellow-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🧧 Hái Lì Xì (G)
           </button>
           <button onclick="openPrayModal()" class="bg-orange-700 hover:bg-orange-600 text-orange-100 border border-orange-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🙏 Khấn (Q)
@@ -343,16 +343,16 @@
     </div>
   </div>
 
-  <!-- Modal Quà Giáng Sinh -->
+  <!-- Modal Lì Xì Cây Mai -->
   <div id="xmasModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
     <div class="bg-gradient-to-b from-green-900 via-red-950 to-black border-4 border-red-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
-      <div class="text-xs uppercase tracking-widest text-red-300 font-bold">🎄 Quà Giáng Sinh <span id="xmasYear"></span></div>
-      <div class="text-6xl">🎁</div>
+      <div class="text-xs uppercase tracking-widest text-red-300 font-bold">🌼 Lì Xì Cây Mai <span id="xmasYear"></span></div>
+      <div class="text-6xl">🧧</div>
       <h3 id="xmasLabel" class="text-3xl font-black text-yellow-300"></h3>
       <div id="xmasBonus" class="inline-block bg-yellow-500/20 border border-yellow-400 text-yellow-300 text-sm font-bold px-3 py-1 rounded-full"></div>
-      <p class="text-xs text-green-200">Merry Christmas! Chúc bạn một mùa Giáng Sinh an lành ❄️</p>
+      <p class="text-xs text-green-200">Chúc Mừng Năm Mới! An khang thịnh vượng, vạn sự như ý 🌸</p>
       <div class="pt-2">
-        <button onclick="document.getElementById('xmasModal').classList.add('hidden')" class="bg-red-500 hover:bg-red-400 text-white font-black px-6 py-2 rounded-xl text-sm">Cảm ơn ông già Noel 🎅</button>
+        <button onclick="document.getElementById('xmasModal').classList.add('hidden')" class="bg-red-500 hover:bg-red-400 text-white font-black px-6 py-2 rounded-xl text-sm">Đa tạ Phật Tổ, cảm ơn cây mai 🌼</button>
       </div>
     </div>
   </div>
@@ -384,7 +384,7 @@
     let xmasTree = { x: 990, y: 585, radius: 70 };
     let xmasActive = false;
     let xmasOpened = false;
-    // 🦌🎅 Noel thả quà: thời gian quy về performance.now() của client
+    // 🧧 Trụ Trì rải lì xì: thời gian quy về performance.now() của client
     let santaFlight = null;          // { start, dur, dir }
     const santaGifts = new Map();    // id → { id, x, y, value, dropT, expireT, pending }
     const SANTA_PICK_RADIUS = 45;
@@ -628,57 +628,40 @@
       c.translate(x, y);
       drawInteractionRing(c, 0, 0, radius, 'rgba(239, 68, 68, 0.6)');
 
-      // Thân cây
-      c.fillStyle = '#5c2d16';
-      c.fillRect(-7, -4, 14, 16);
-
-      // 3 tầng lá
-      c.fillStyle = '#166534';
-      [[-4, 40], [-30, 32], [-54, 24]].forEach(([ty, half]) => {
-        c.beginPath();
-        c.moveTo(-half, ty);
-        c.lineTo(0, ty - 34);
-        c.lineTo(half, ty);
-        c.closePath();
-        c.fill();
-      });
-
-      // Dây kim tuyến & quả châu
-      c.strokeStyle = '#fde047';
-      c.lineWidth = 2;
+      // Chậu
+      c.fillStyle = '#9a3412';
       c.beginPath();
-      c.moveTo(-28, -10); c.lineTo(24, -20);
-      c.moveTo(-20, -36); c.lineTo(18, -44);
-      c.stroke();
-      [[-18, -12, '#ef4444'], [14, -8, '#3b82f6'], [-6, -32, '#f472b6'], [12, -38, '#ef4444'], [-10, -58, '#facc15'], [6, -62, '#3b82f6']]
-        .forEach(([bx, by, col]) => {
-          c.fillStyle = col;
-          c.beginPath();
-          c.arc(bx, by, 3.5, 0, Math.PI * 2);
-          c.fill();
-        });
-
-      // Ngôi sao trên đỉnh
+      c.moveTo(-26, -2); c.lineTo(26, -2); c.lineTo(18, 20); c.lineTo(-18, 20);
+      c.closePath(); c.fill();
       c.fillStyle = '#facc15';
-      c.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const r = i % 2 === 0 ? 9 : 4;
-        const a = -Math.PI / 2 + (i * Math.PI) / 5;
-        c.lineTo(Math.cos(a) * r, -92 + Math.sin(a) * r);
-      }
-      c.closePath();
-      c.fill();
-
-      // Hộp quà dưới gốc
-      [[-26, 4, '#dc2626'], [16, 6, '#2563eb'], [-8, 10, '#16a34a']].forEach(([gx, gy, col]) => {
-        c.fillStyle = col;
-        c.fillRect(gx, gy, 14, 11);
-        c.fillStyle = '#fde047';
-        c.fillRect(gx + 6, gy, 2, 11);
-        c.fillRect(gx, gy + 4, 14, 2);
+      c.fillRect(-22, 4, 44, 3);
+      // Thân & cành
+      c.strokeStyle = '#4a2511';
+      c.lineCap = 'round';
+      [[0, -2, 0, -40, 7], [0, -40, -30, -70, 4], [0, -40, 28, -78, 4], [-2, -22, -38, -36, 3],
+       [2, -28, 36, -44, 3], [-30, -70, -40, -92, 2], [28, -78, 18, -100, 2], [0, -40, 4, -96, 3]]
+        .forEach(([x1, y1, x2, y2, w]) => { c.lineWidth = w; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); });
+      // Hoa mai vàng
+      [[-30, -70], [-40, -92], [-38, -36], [28, -78], [18, -100], [36, -44], [4, -96], [-16, -56], [14, -60],
+       [-24, -82], [30, -90], [-6, -78], [22, -50], [-34, -48], [8, -110], [-12, -100], [40, -62], [-44, -60]]
+        .forEach(([bx, by], i) => {
+          c.fillStyle = i % 3 ? '#facc15' : '#fde047';
+          for (let k = 0; k < 5; k++) {
+            const a = (k * Math.PI * 2) / 5;
+            c.beginPath(); c.arc(bx + Math.cos(a) * 3, by + Math.sin(a) * 3, 2.6, 0, Math.PI * 2); c.fill();
+          }
+          c.fillStyle = '#ea580c';
+          c.beginPath(); c.arc(bx, by, 1.4, 0, Math.PI * 2); c.fill();
+        });
+      // Bao lì xì treo trên cành
+      if (!xmasOpened) [[-26, -62], [24, -68], [-36, -28], [32, -36], [2, -84]].forEach(([ex, ey]) => {
+        c.strokeStyle = '#fde047'; c.lineWidth = 1;
+        c.beginPath(); c.moveTo(ex, ey - 8); c.lineTo(ex, ey - 3); c.stroke();
+        c.fillStyle = '#dc2626'; c.fillRect(ex - 4, ey - 3, 8, 11);
+        c.fillStyle = '#facc15'; c.fillRect(ex - 2, ey + 1, 4, 3);
       });
 
-      outlinedText(c, xmasOpened ? '🎄 Cây Thông (đã nhận quà)' : '🎄 Cây Thông — Bốc Quà (G)', 0, -108, '#fca5a5', 'bold 13px sans-serif');
+      outlinedText(c, xmasOpened ? '🌼 Cây Mai (hôm nay đã hái)' : '🌼 Cây Mai — Hái Lì Xì (G)', 0, -108, '#fca5a5', 'bold 13px sans-serif');
       c.restore();
     }
 
@@ -1358,7 +1341,7 @@
       });
     }
 
-    // ==================== 🦌🎅 NOEL THẢ QUÀ ====================
+    // ==================== 🧧 TRỤ TRÌ RẢI LÌ XÌ ====================
     function applySantaPayload(s) {
       const now = performance.now();
       if (s.flight) santaFlight = { start: now - s.flight.elapsedMs, dur: s.flight.durationMs, dir: s.flight.dir };
@@ -1375,7 +1358,7 @@
       if (g) { g.pending = false; g.retryAt = performance.now() + 400; }
     });
     socket.on('santaGiftResult', (r) => {
-      showToast(`🎁 Bạn nhặt được quà ông già Noel: +${r.value} phước đức! 🎅`);
+      showToast(`🧧 Bạn nhặt được lì xì của Sư Trụ Trì: +${r.value} phước đức!`);
       const me = players[myId];
       if (me) { me.merit = r.newMerit; updateTopHud(me); }
     });
@@ -1407,18 +1390,17 @@
         ctx.beginPath();
         ctx.ellipse(0, 10, 26, 9, 0, 0, Math.PI * 2);
         ctx.fill();
-        // Hộp quà
+        // Bao lì xì
         ctx.fillStyle = '#dc2626';
-        ctx.fillRect(-13, -14, 26, 24);
-        ctx.fillStyle = '#16a34a';
-        ctx.fillRect(-2.5, -14, 5, 24);
-        ctx.fillRect(-13, -4, 26, 5);
+        ctx.fillRect(-11, -18, 22, 28);
+        ctx.fillStyle = '#b91c1c';
+        ctx.beginPath(); ctx.moveTo(-11, -18); ctx.lineTo(0, -8); ctx.lineTo(11, -18); ctx.closePath(); ctx.fill();
         ctx.fillStyle = '#facc15';
-        ctx.beginPath();
-        ctx.ellipse(-6, -17, 6, 4, -0.5, 0, Math.PI * 2);
-        ctx.ellipse(6, -17, 6, 4, 0.5, 0, Math.PI * 2);
-        ctx.fill();
-        if (fall >= 1) outlinedText(ctx, `🎁 ${g.value.toLocaleString('vi-VN')}`, 0, -26, '#fde047', 'bold 12px sans-serif');
+        ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#dc2626';
+        ctx.font = 'bold 7px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('福', 0, 0.5);
+        if (fall >= 1) outlinedText(ctx, `🧧 ${g.value.toLocaleString('vi-VN')}`, 0, -26, '#fde047', 'bold 12px sans-serif');
         ctx.restore();
       }
     }
@@ -1434,108 +1416,110 @@
       ctx.translate(x, y);
       if (santaFlight.dir === -1) ctx.scale(-1, 1); // quay đầu theo hướng bay
 
-      // Bụi sao phía sau
-      ctx.fillStyle = 'rgba(253, 224, 71, 0.8)';
-      for (let i = 1; i <= 6; i++) {
-        ctx.beginPath();
-        ctx.arc(-70 - i * 16, Math.sin(now / 120 + i) * 6, 3 - i * 0.35, 0, Math.PI * 2);
-        ctx.fill();
+      const bob = Math.sin(now / 300) * 2;
+      // Vệt sáng & cánh mai bay phía sau
+      for (let i = 1; i <= 10; i++) {
+        const px = -60 - i * 14, py = 18 + Math.sin(now / 140 + i) * 8;
+        ctx.fillStyle = `rgba(253, 224, 71, ${0.9 - i * 0.08})`;
+        ctx.beginPath(); ctx.arc(px, py, 3.2 - i * 0.25, 0, Math.PI * 2); ctx.fill();
+        if (i % 3 === 0) {
+          ctx.fillStyle = '#facc15';
+          ctx.beginPath(); ctx.ellipse(px + 4, py - 12 + Math.sin(now / 200 + i) * 5, 3, 1.8, now / 300 + i, 0, Math.PI * 2); ctx.fill();
+        }
       }
-
-      // Xe trượt tuyết
-      ctx.fillStyle = '#b91c1c';
-      ctx.beginPath();
-      ctx.moveTo(-60, -10);
-      ctx.lineTo(-10, -10);
-      ctx.quadraticCurveTo(0, -10, 0, 4);
-      ctx.lineTo(-56, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(-64, 10);
-      ctx.lineTo(4, 10);
-      ctx.quadraticCurveTo(10, 10, 10, 4);
-      ctx.stroke();
-
-      // Ông già Noel
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.arc(-30, -18, 11, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fcd9b6';
-      ctx.beginPath();
-      ctx.arc(-28, -33, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-28, -28, 6, 0, Math.PI);
-      ctx.fill();
-      ctx.fillStyle = '#dc2626';
-      ctx.beginPath();
-      ctx.moveTo(-36, -37);
-      ctx.lineTo(-21, -37);
-      ctx.lineTo(-34, -50);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(-34, -50, 3, 0, Math.PI * 2);
-      ctx.fill();
-      // Bao quà
-      ctx.fillStyle = '#92400e';
-      ctx.beginPath();
-      ctx.arc(-50, -18, 10, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Dây cương
-      ctx.strokeStyle = '#78350f';
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(0, -4);
-      ctx.lineTo(70, -12);
-      ctx.stroke();
-
-      // 2 con tuần lộc
-      [[40, 0], [80, -8]].forEach(([rx, ry], idx) => {
-        const leg = Math.sin(now / 90 + idx) * 5;
-        ctx.save();
-        ctx.translate(rx, ry);
-        ctx.fillStyle = '#92400e';
+      // Tường vân (mây lành) nhiều lớp
+      const cloudG = ctx.createLinearGradient(0, 0, 0, 34);
+      cloudG.addColorStop(0, '#ffffff'); cloudG.addColorStop(1, '#fbcfe8');
+      ctx.fillStyle = 'rgba(253, 186, 116, 0.35)';
+      ctx.beginPath(); ctx.ellipse(-4, 26, 70, 14, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = cloudG;
+      [[-52, 22, 12], [-34, 16, 17], [-10, 12, 22], [16, 15, 19], [38, 19, 14], [56, 23, 9], [-20, 26, 14], [10, 27, 15]]
+        .forEach(([cx, cy, r]) => { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill(); });
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.6;
+      [[-34, 18, 7], [-6, 16, 9], [24, 20, 7]].forEach(([cx, cy, r]) => {
         ctx.beginPath();
-        ctx.ellipse(0, 0, 16, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillRect(10, -16, 6, 14);
-        ctx.beginPath();
-        ctx.ellipse(18, -18, 7, 5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#92400e';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(-10, 5); ctx.lineTo(-12 - leg, 16);
-        ctx.moveTo(10, 5); ctx.lineTo(12 + leg, 16);
+        for (let a = 0; a < Math.PI * 3.2; a += 0.2) {
+          const rr = r * (1 - a / (Math.PI * 3.6));
+          const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr * 0.7;
+          a === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+        }
         ctx.stroke();
-        ctx.strokeStyle = '#d6d3d1';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(16, -22); ctx.lineTo(12, -32); ctx.lineTo(8, -34);
-        ctx.moveTo(13, -29); ctx.lineTo(18, -34);
-        ctx.stroke();
-        // Mũi đỏ cho con dẫn đầu
-        ctx.fillStyle = idx === 1 ? '#ef4444' : '#1c1917';
-        ctx.beginPath();
-        ctx.arc(25, -18, idx === 1 ? 3 : 1.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
       });
+      ctx.save();
+      ctx.translate(0, bob);
+      // Hào quang sau đầu
+      const halo = ctx.createRadialGradient(0, -44, 6, 0, -44, 30);
+      halo.addColorStop(0, 'rgba(254, 240, 138, 0.95)'); halo.addColorStop(0.6, 'rgba(251, 191, 36, 0.45)'); halo.addColorStop(1, 'rgba(251, 191, 36, 0)');
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, -44, 30, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(253, 224, 71, 0.8)'; ctx.lineWidth = 1.5;
+      for (let k = 0; k < 12; k++) {
+        const a = now / 1200 + (k * Math.PI) / 6;
+        ctx.beginPath(); ctx.moveTo(Math.cos(a) * 20, -44 + Math.sin(a) * 20); ctx.lineTo(Math.cos(a) * 27, -44 + Math.sin(a) * 27); ctx.stroke();
+      }
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, -44, 18, 0, Math.PI * 2); ctx.stroke();
+      // Dải lụa bay phía sau
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-12, -20);
+      for (let k = 1; k <= 8; k++) ctx.lineTo(-12 - k * 7, -20 + k * 1.5 + Math.sin(now / 150 + k) * 4);
+      ctx.stroke();
+      // Chân xếp bằng (ngồi kiết già)
+      ctx.fillStyle = '#b91c1c';
+      ctx.beginPath(); ctx.ellipse(0, 6, 24, 8, 0, 0, Math.PI * 2); ctx.fill();
+      // Áo trong vàng nghệ
+      ctx.fillStyle = '#f59e0b';
+      ctx.beginPath(); ctx.moveTo(-15, 4); ctx.lineTo(15, 4); ctx.lineTo(10, -28); ctx.lineTo(-10, -28); ctx.closePath(); ctx.fill();
+      // Cà sa đỏ chéo vai, viền & ô vàng
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath(); ctx.moveTo(-17, 5); ctx.lineTo(8, 5); ctx.lineTo(10, -28); ctx.lineTo(-11, -28); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1;
+      [[-14, -6, 6, -6], [-12, -16, 8, -16], [-6, -28, -8, 5], [2, -28, 1, 5]].forEach(([a, b, c2, d]) => {
+        ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c2, d); ctx.stroke();
+      });
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(10, -28); ctx.lineTo(8, 5); ctx.stroke();
+      // Đầu
+      ctx.fillStyle = '#fcd9b6';
+      ctx.beginPath(); ctx.arc(0, -40, 11, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(-11, -38, 2.5, 4.5, 0, 0, Math.PI * 2); ctx.ellipse(11, -38, 2.5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#1c1917'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(-4, -41, 2.2, 0.2, Math.PI - 0.2); ctx.moveTo(6, -41); ctx.arc(4, -41, 2.2, 0.2, Math.PI - 0.2); ctx.stroke();
+      ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1.6; // lông mày bạc
+      ctx.beginPath(); ctx.moveTo(-7, -45); ctx.lineTo(-1.5, -44.5); ctx.moveTo(1.5, -44.5); ctx.lineTo(7, -45); ctx.stroke();
+      ctx.strokeStyle = '#9f1239'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(0, -36, 3.5, 0.3, Math.PI - 0.3); ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.beginPath(); ctx.arc(0, -47, 1.3, 0, Math.PI * 2); ctx.fill();
+      // Tràng hạt
+      ctx.fillStyle = '#78350f';
+      for (let k = 0; k < 9; k++) {
+        ctx.beginPath(); ctx.arc(-9 + k * 2.25, -28 + Math.sin((k / 8) * Math.PI) * 7, 1.5, 0, Math.PI * 2); ctx.fill();
+      }
+      // Thiền trượng vàng (tay sau)
+      ctx.strokeStyle = '#a16207'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(-20, 10); ctx.lineTo(-26, -62); ctx.stroke();
+      ctx.strokeStyle = '#facc15'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(-26.5, -70, 6, 9, -0.08, 0, Math.PI * 2); ctx.stroke();
+      [[-33, -66], [-20, -66], [-33, -73], [-20, -73]].forEach(([rx, ry]) => { ctx.beginPath(); ctx.arc(rx, ry, 2.2, 0, Math.PI * 2); ctx.stroke(); });
+      ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(-27, -80, 2.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fcd9b6'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(-9, -22); ctx.lineTo(-22, -16); ctx.stroke();
+      // Tay tung lì xì
+      const swing = Math.sin(now / 150) * 6;
+      ctx.beginPath(); ctx.moveTo(9, -22); ctx.lineTo(24, -30 + swing); ctx.stroke();
+      ctx.save();
+      ctx.translate(29, -36 + swing); ctx.rotate(swing / 20);
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(-5, -7, 10, 14);
+      ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      ctx.restore();
       ctx.restore();
     }
 
     socket.on('xmasGiftResult', (data) => {
       xmasOpened = true;
       buildStaticLayer();
-      document.getElementById('xmasYear').textContent = data.year;
+      document.getElementById('xmasYear').textContent = String(data.year).replace(/^(\d{4})(\d{2})(\d{2})$/, '$3/$2/$1');
       document.getElementById('xmasLabel').textContent = data.label;
       document.getElementById('xmasBonus').textContent = `✨ +${data.bonus} Phước Đức (Tổng: ${data.newMerit})`;
       document.getElementById('xmasModal').classList.remove('hidden');
@@ -1986,7 +1970,7 @@
         pray: ['🙏 Thắp hương & Khấn (Q)', openPrayModal],
         toilet: ['🚻 Vào nhà vệ sinh (F)', requestUseToilet],
         fortune: ['🎋 Xem quẻ hôm nay (E)', requestDrawFortune],
-        xmas: ['🎁 Bốc quà Giáng Sinh (G)', requestXmasGift],
+        xmas: ['🧧 Hái lì xì cây mai (G)', requestXmasGift],
         cards: ['🃏 Ngồi chiếu bài (C)', requestCardsSit],
         stand: ['🚶 Đứng dậy khỏi chiếu (C)', requestCardsSit],
         leave: ['🚪 Ra khỏi nhà vệ sinh (F)', requestUseToilet]
@@ -2035,6 +2019,44 @@
       ctx.restore();
     }
 
+    // ✨ Pháp bảo lơ lửng cạnh hạng 1–3
+    function drawPhapBao(kind, side, now) {
+      ctx.save();
+      ctx.translate(side * 30, -30 + Math.sin(now / 350) * 4);
+      const glowCol = kind === 'rank2' ? '167, 139, 250' : '244, 114, 182';
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 16);
+      g.addColorStop(0, `rgba(${glowCol}, 0.7)`); g.addColorStop(1, `rgba(${glowCol}, 0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 16, 0, Math.PI * 2); ctx.fill();
+      if (kind === 'rank2') {
+        // Kim Cương Chử (chày kim cương) xoay chậm
+        ctx.rotate(Math.sin(now / 600) * 0.6 + Math.PI / 4);
+        ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(0, 0, 3.2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(-1.2, -6, 2.4, 12);
+        [-1, 1].forEach((d) => {
+          ctx.beginPath(); ctx.ellipse(0, d * 6, 3, 1.6, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(0, d * 7); ctx.lineTo(0, d * 13);
+          ctx.moveTo(-3, d * 7); ctx.quadraticCurveTo(-5, d * 10, 0, d * 13);
+          ctx.moveTo(3, d * 7); ctx.quadraticCurveTo(5, d * 10, 0, d * 13);
+          ctx.stroke();
+        });
+      } else {
+        // Liên Hoa Đăng (đèn hoa sen)
+        ctx.fillStyle = '#fde68a';
+        ctx.beginPath(); ctx.arc(0, -2, 3 + Math.sin(now / 200), 0, Math.PI * 2); ctx.fill();
+        [[-0.9, '#f9a8d4'], [0.9, '#f9a8d4'], [-0.45, '#f472b6'], [0.45, '#f472b6'], [0, '#ec4899']].forEach(([a, col]) => {
+          ctx.save(); ctx.rotate(a);
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.moveTo(0, 4); ctx.quadraticCurveTo(-5, -2, 0, -10); ctx.quadraticCurveTo(5, -2, 0, 4); ctx.fill();
+          ctx.restore();
+        });
+        ctx.fillStyle = '#16a34a';
+        ctx.beginPath(); ctx.ellipse(0, 5, 8, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
     function drawPlayer(p, now) {
       if (p.inToilet) return;
       const praying = p.prayEnd > now;
@@ -2060,13 +2082,30 @@
         ctx.fill();
 
         if (!praying) {
-          ctx.strokeStyle = '#fde047';
+          const sx = p.facing === 'left' ? -26 : 26;
+          ctx.strokeStyle = '#a16207';
           ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.moveTo(p.facing === 'left' ? -26 : 26, -24);
-          ctx.lineTo(p.facing === 'left' ? -26 : 26, 40);
-          ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(sx, -24); ctx.lineTo(sx, 40); ctx.stroke();
+          ctx.strokeStyle = '#facc15';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.ellipse(sx, -33, 7, 10, 0, 0, Math.PI * 2); ctx.stroke();
+          ctx.lineWidth = 1.5;
+          [[-8, -29], [8, -29], [-8, -37], [8, -37]].forEach(([rx, ry]) => { ctx.beginPath(); ctx.arc(sx + rx, ry, 2.5, 0, Math.PI * 2); ctx.stroke(); });
+          ctx.fillStyle = `rgba(254, 240, 138, ${0.6 + Math.sin(now / 250) * 0.3})`;
+          ctx.beginPath(); ctx.arc(sx, -45, 3.5, 0, Math.PI * 2); ctx.fill();
         }
+      } else if (p.outfit === 'rank2' || p.outfit === 'rank3') {
+        const r2 = p.outfit === 'rank2';
+        ctx.strokeStyle = r2 ? 'rgba(196, 181, 253, 0.6)' : 'rgba(249, 168, 212, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(0, -10, 21, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = r2 ? '#5b21b6' : '#0f766e';
+        ctx.beginPath(); ctx.arc(0, 12, 19, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-12, -3); ctx.lineTo(10, 28); ctx.stroke();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.arc(0, -10, 15.5, 0, Math.PI * 2); ctx.fill();
+        if (!praying) drawPhapBao(p.outfit, p.facing === 'left' ? -1 : 1, now);
       } else if (p.outfit === 'saffron') {
         ctx.fillStyle = '#b45309';
         ctx.beginPath();

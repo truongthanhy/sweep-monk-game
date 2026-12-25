@@ -93,6 +93,9 @@
           <button id="xmasBtn" onclick="requestXmasGift()" class="hidden bg-red-700 hover:bg-red-600 text-red-50 border border-yellow-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🧧 Hái Lì Xì (G)
           </button>
+          <button onclick="openShop()" class="bg-red-700 hover:bg-red-600 text-yellow-100 border border-yellow-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
+            🏮 Cửa Hàng (H)
+          </button>
           <button onclick="openPrayModal()" class="bg-orange-700 hover:bg-orange-600 text-orange-100 border border-orange-400 px-2.5 py-1 rounded-full text-xs font-bold transition">
             🙏 Khấn (Q)
           </button>
@@ -343,6 +346,19 @@
     </div>
   </div>
 
+  <!-- Modal Cửa Hàng Skin -->
+  <div id="shopModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-5 max-w-lg w-full shadow-2xl space-y-3">
+      <div class="flex items-center justify-between border-b border-amber-700 pb-2">
+        <h3 class="text-lg font-black text-yellow-300">🏮 Cửa Hàng Pháp Y</h3>
+        <button onclick="document.getElementById('shopModal').classList.add('hidden')" class="text-amber-300 hover:text-white font-bold">✖</button>
+      </div>
+      <div class="text-xs text-amber-200">Phước đức của bạn: <b id="shopMerit" class="text-yellow-300"></b> · Mua 1 lần, mặc vĩnh viễn. Hạng 1–3 vẫn giữ pháp bảo.</div>
+      <div id="shopList" class="grid grid-cols-2 gap-2 max-h-[60vh] overflow-y-auto"></div>
+      <button onclick="socket.emit('shopEquip', null)" class="w-full bg-black/60 border border-amber-600 text-amber-200 font-bold py-1.5 rounded-xl text-xs">👕 Mặc đồ mặc định theo hạng</button>
+    </div>
+  </div>
+
   <!-- Modal Lì Xì Cây Mai -->
   <div id="xmasModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
     <div class="bg-gradient-to-b from-green-900 via-red-950 to-black border-4 border-red-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl space-y-3">
@@ -384,6 +400,7 @@
     let xmasTree = { x: 990, y: 585, radius: 70 };
     let xmasActive = false;
     let xmasOpened = false;
+    let shopSkins = {}, ownedSkins = [];
     // 🧧 Trụ Trì rải lì xì: thời gian quy về performance.now() của client
     let santaFlight = null;          // { start, dur, dir }
     const santaGifts = new Map();    // id → { id, x, y, value, dropT, expireT, pending }
@@ -429,7 +446,7 @@
       drawBuddhaStatue(sctx);
       drawToiletBuilding(sctx);
       drawCardMat(sctx);
-      if (xmasActive) drawXmasTree(sctx);
+      if (xmasActive) { drawTetDecor(sctx); drawXmasTree(sctx); }
     }
     bgImage.onload = buildStaticLayer;
     buildStaticLayer();
@@ -622,6 +639,67 @@
       c.restore();
     }
 
+    // 🧧 Trang trí Tết vẽ đè lên ảnh nền: câu đối, đèn lồng, pháo, băng rôn, hoa đào
+    function drawTetDecor(c) {
+      c.save();
+      // Câu đối đỏ hai bên cửa chính điện
+      const couplet = (x, text) => {
+        c.fillStyle = '#b91c1c'; c.fillRect(x - 14, 200, 28, 150);
+        c.strokeStyle = '#facc15'; c.lineWidth = 2; c.strokeRect(x - 11, 203, 22, 144);
+        c.fillStyle = '#fde047'; c.font = 'bold 15px serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        [...text].forEach((ch, i) => c.fillText(ch, x, 220 + i * 28));
+      };
+      couplet(655, '福滿堂春安');
+      couplet(1000, '祿臨門年泰');
+      // Hoành phi
+      c.fillStyle = '#b91c1c'; c.fillRect(735, 178, 190, 24);
+      c.strokeStyle = '#facc15'; c.strokeRect(737, 180, 186, 20);
+      c.fillStyle = '#fde047'; c.font = 'bold 13px sans-serif'; c.fillText('CUNG CHÚC TÂN XUÂN', 830, 191);
+      // Băng rôn trên cổng
+      c.fillStyle = '#dc2626'; c.fillRect(300, 150, 170, 26);
+      c.strokeStyle = '#facc15'; c.lineWidth = 2; c.strokeRect(302, 152, 166, 22);
+      c.fillStyle = '#fde047'; c.font = 'bold 13px sans-serif'; c.fillText('🧧 CHÚC MỪNG NĂM MỚI', 385, 164);
+      // Dây cờ đuôi nheo
+      const flags = ['#dc2626', '#facc15', '#16a34a', '#2563eb', '#f97316'];
+      c.strokeStyle = '#78350f'; c.lineWidth = 1;
+      c.beginPath(); c.moveTo(250, 40); c.quadraticCurveTo(600, 95, 950, 40); c.stroke();
+      for (let i = 0; i <= 24; i++) {
+        const t = i / 24, x = 250 + 700 * t, y = (1 - t) * (1 - t) * 40 + 2 * t * (1 - t) * 95 + t * t * 40;
+        c.fillStyle = flags[i % flags.length];
+        c.beginPath(); c.moveTo(x - 7, y); c.lineTo(x + 7, y); c.lineTo(x, y + 15); c.closePath(); c.fill();
+      }
+      // Đèn lồng đỏ
+      [[560, 195], [1060, 190], [700, 165], [960, 165], [150, 60], [1110, 70]].forEach(([x, y]) => {
+        c.strokeStyle = '#78350f'; c.beginPath(); c.moveTo(x, y - 28); c.lineTo(x, y - 14); c.stroke();
+        const g = c.createRadialGradient(x, y, 2, x, y, 30);
+        g.addColorStop(0, 'rgba(254, 215, 170, 0.6)'); g.addColorStop(1, 'rgba(254, 215, 170, 0)');
+        c.fillStyle = g; c.beginPath(); c.arc(x, y, 30, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#dc2626'; c.beginPath(); c.ellipse(x, y, 13, 15, 0, 0, Math.PI * 2); c.fill();
+        c.fillStyle = '#facc15'; c.fillRect(x - 8, y - 17, 16, 4); c.fillRect(x - 8, y + 13, 16, 4);
+        c.strokeStyle = '#facc15'; c.beginPath(); c.moveTo(x, y + 17); c.lineTo(x, y + 30); c.stroke();
+        c.fillStyle = '#fde047'; c.font = 'bold 11px serif'; c.fillText('福', x, y + 1);
+      });
+      // Dây pháo treo trên cây
+      [[95, 140], [1150, 150]].forEach(([x, y0]) => {
+        c.strokeStyle = '#facc15'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x, y0); c.lineTo(x, y0 + 170); c.stroke();
+        for (let i = 0; i < 14; i++) {
+          const y = y0 + 10 + i * 12;
+          c.fillStyle = '#dc2626'; c.fillRect(x - 11, y, 9, 4); c.fillRect(x + 2, y + 5, 9, 4);
+        }
+      });
+      // Hoa đào hồng trên tán cây
+      let seed = 7;
+      const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+      for (let i = 0; i < 90; i++) {
+        const left = i % 2 === 0;
+        const x = left ? rnd() * 320 : 880 + rnd() * 320, y = 10 + rnd() * 200;
+        c.fillStyle = rnd() > 0.5 ? '#f9a8d4' : '#fbcfe8';
+        for (let k = 0; k < 5; k++) { const a = k * 1.2566; c.beginPath(); c.arc(x + Math.cos(a) * 2.6, y + Math.sin(a) * 2.6, 2.2, 0, Math.PI * 2); c.fill(); }
+        c.fillStyle = '#be185d'; c.beginPath(); c.arc(x, y, 1, 0, Math.PI * 2); c.fill();
+      }
+      c.restore();
+    }
+
     function drawXmasTree(c) {
       const { x, y, radius } = xmasTree;
       c.save();
@@ -697,6 +775,8 @@
       toilet = data.toilet || toilet;
       if (data.toiletState) setToiletState(data.toiletState);
       xmasTree = data.xmasTree || xmasTree;
+      shopSkins = data.shopSkins || {};
+      ownedSkins = data.ownedSkins || [];
       xmasActive = !!data.xmasActive;
       xmasOpened = !!data.xmasOpened;
       document.getElementById('xmasBtn').classList.toggle('hidden', !xmasActive);
@@ -1964,6 +2044,7 @@
         if (k === 'q') { e.preventDefault(); openPrayModal(); return; }
         if (k === 'f') requestUseToilet();
         if (k === 'g') requestXmasGift();
+        if (k === 'h') openShop();
         if (k === 'b') requestBless('bless');
         if (k === 'v') requestBless('curse');
         if (k === 'c') requestCardsSit();
@@ -2165,12 +2246,78 @@
       ctx.restore();
     }
 
+    // ==================== 🏮 CỬA HÀNG SKIN ====================
+    const SKIN_STYLE = {
+      ngoc: { robe: '#047857', glow: '52, 211, 153', spark: '#6ee7b7' },
+      kim: { robe: '#ca8a04', glow: '250, 204, 21', spark: '#fef08a' },
+      hong: { robe: '#db2777', glow: '244, 114, 182', spark: '#fbcfe8' },
+      bang: { robe: '#0284c7', glow: '125, 211, 252', spark: '#ffffff' },
+      hoa: { robe: '#b91c1c', glow: '249, 115, 22', spark: '#fdba74', rise: true },
+      cauvong: { robe: null, glow: null, spark: null }
+    };
+    function openShop() {
+      const me = players[myId];
+      document.getElementById('shopMerit').textContent = me ? me.merit.toLocaleString('vi-VN') : 0;
+      document.getElementById('shopList').innerHTML = Object.entries(shopSkins).map(([id, s]) => {
+        const st = SKIN_STYLE[id] || {};
+        const owned = ownedSkins.includes(id), wearing = me && me.skin === id;
+        const bg = st.robe ? st.robe : 'linear-gradient(90deg,#ef4444,#f59e0b,#22c55e,#3b82f6,#a855f7)';
+        const btn = wearing ? '<span class="text-emerald-300 font-bold">✅ Đang mặc</span>'
+          : owned ? `<button onclick="socket.emit('shopEquip','${id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-3 py-1">Mặc</button>`
+          : `<button onclick="if(confirm('Mua ${escapeHtml(s.name)} với ${s.price.toLocaleString('vi-VN')} phước đức?'))socket.emit('shopBuy','${id}')" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black rounded-lg px-3 py-1">Mua</button>`;
+        return `<div class="bg-black/50 border border-amber-700 rounded-xl p-2 text-center space-y-1 text-xs">
+          <div class="mx-auto w-10 h-10 rounded-full" style="background:${bg};box-shadow:0 0 14px 4px rgba(${st.glow || '255,255,255'},.8)"></div>
+          <div class="font-bold text-amber-100">${escapeHtml(s.name)}</div>
+          <div class="text-yellow-300">${s.price.toLocaleString('vi-VN')} phước</div>${btn}</div>`;
+      }).join('');
+      document.getElementById('shopModal').classList.remove('hidden');
+    }
+    socket.on('shopState', (st) => {
+      ownedSkins = st.owned || [];
+      const me = players[myId];
+      if (me) { me.skin = st.skin; me.merit = st.merit; updateTopHud(me); }
+      if (!document.getElementById('shopModal').classList.contains('hidden')) openShop();
+    });
+    function skinColors(id, now) {
+      const st = SKIN_STYLE[id];
+      if (st.robe) return st;
+      const h = (now / 15) % 360; // cầu vồng đổi màu liên tục
+      return { robe: `hsl(${h}, 80%, 45%)`, glow: null, glowCss: `hsla(${(h + 40) % 360}, 90%, 60%,`, spark: `hsl(${(h + 120) % 360}, 90%, 70%)` };
+    }
+    function drawSkinAura(id, now) {
+      const s = skinColors(id, now);
+      const pulse = 0.55 + Math.sin(now / 300) * 0.2;
+      const g = ctx.createRadialGradient(0, 2, 8, 0, 2, 42);
+      g.addColorStop(0, s.glow ? `rgba(${s.glow}, ${pulse})` : `${s.glowCss} ${pulse})`);
+      g.addColorStop(1, s.glow ? `rgba(${s.glow}, 0)` : `${s.glowCss} 0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 2, 42, 0, Math.PI * 2); ctx.fill();
+    }
+    function drawSkinRobe(p, now) {
+      const s = skinColors(p.skin, now);
+      ctx.fillStyle = s.robe; ctx.beginPath(); ctx.arc(0, 12, 19, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 12, 18, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(10, 28); ctx.stroke();
+      ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, -10, 15.5, 0, Math.PI * 2); ctx.fill();
+      // Đốm sáng bay quanh người
+      ctx.fillStyle = s.spark;
+      for (let i = 0; i < 6; i++) {
+        let x, y;
+        if (SKIN_STYLE[p.skin].rise) { const t = ((now / 900) + i / 6) % 1; x = Math.sin(i * 2.1 + now / 300) * 18; y = 28 - t * 70; ctx.globalAlpha = 1 - t; }
+        else { const a = now / 700 + (i * Math.PI) / 3; x = Math.cos(a) * 30; y = 2 + Math.sin(a) * 14; ctx.globalAlpha = 0.6 + Math.sin(now / 150 + i) * 0.4; }
+        ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     function drawPlayer(p, now) {
       if (p.inToilet) return;
       const praying = p.prayEnd > now;
 
       ctx.save();
       ctx.translate(p.rx, p.ry);
+      const hasSkin = p.skin && SKIN_STYLE[p.skin];
+      if (hasSkin) drawSkinAura(p.skin, now);
 
       if (p.outfit === 'abbot') {
         ctx.strokeStyle = 'rgba(253, 224, 71, 0.7)';
@@ -2244,6 +2391,8 @@
           ctx.stroke();
         }
       }
+
+      if (hasSkin) drawSkinRobe(p, now);
 
       if (praying) {
         // Hai tay chắp + nén hương bốc khói

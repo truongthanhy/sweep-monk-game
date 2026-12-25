@@ -160,6 +160,15 @@ const XMAS_GIFTS = [
 ];
 const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +100 để người 0 điểm không bị trắng tay
 const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
+// 🏮 Cửa hàng skin (mua bằng phước đức, dùng vĩnh viễn)
+const SHOP_SKINS = {
+  ngoc: { name: '💚 Ngọc Bích Quang', price: 500000 },
+  kim: { name: '✨ Hoàng Kim Quang', price: 1000000 },
+  hong: { name: '🌸 Hồng Liên Tiên', price: 1500000 },
+  bang: { name: '❄️ Băng Tuyết Thần', price: 2000000 },
+  hoa: { name: '🔥 Hỏa Long Bào', price: 3000000 },
+  cauvong: { name: '🌈 Thất Sắc Cầu Vồng', price: 5000000 }
+};
 const BLESS_AMOUNT = 500;          // mỗi lần ban / trừ phước
 const BLESS_RANGE = 90;            // khoảng cách tối đa tới người được ban / trừ
 const BLESS_COOLDOWN_MS = 10000;   // thời gian hồi giữa 2 lần
@@ -401,6 +410,7 @@ function publicPlayer(p) {
     title: p.title,
     outfit: p.outfit,
     isAbbot: p.isAbbot,
+    skin: p.skin || null,
     merit: p.merit,
     sweeps: p.sweeps,
     x: p.x,
@@ -1569,6 +1579,8 @@ io.on('connection', (socket) => {
         fortuneBusy: false,
         lastXmasGiftYear: dbUser.last_xmas_gift_year != null ? Number(dbUser.last_xmas_gift_year) : null,
         xmasOpening: false,
+        ownedSkins: String(dbUser.owned_skins || '').split(',').filter((k) => SHOP_SKINS[k]),
+        skin: SHOP_SKINS[dbUser.skin] ? dbUser.skin : null,
         x: 320 + Math.random() * 450,
         y: 430 + Math.random() * 170,
         facing: 'right',
@@ -1603,6 +1615,8 @@ io.on('connection', (socket) => {
         toilet: TOILET,
         toiletState: toiletPayload(),
         xmasTree: XMAS_TREE,
+        shopSkins: SHOP_SKINS,
+        ownedSkins: p.ownedSkins,
         xmasActive: isXmasSeason(),
         xmasOpened: p.lastXmasGiftYear === vnDayKey(),
         sweepMult: sweepMultiplier(p),
@@ -2190,6 +2204,46 @@ io.on('connection', (socket) => {
     } catch (err) {
       console.error('Lỗi abbotSetNickname:', err);
     }
+  });
+
+  // 🏮 Cửa hàng: mua & mặc skin
+  async function saveSkins(p) {
+    const { error } = await supabase.from('users')
+      .update({ owned_skins: p.ownedSkins.join(','), skin: p.skin }).eq('id', p.dbId);
+    if (error) console.error('Lỗi lưu skin:', error.message);
+    return !error;
+  }
+  function sendShopState(p) {
+    socket.emit('shopState', { owned: p.ownedSkins, skin: p.skin, merit: p.merit });
+    scheduleWorldSync();
+  }
+  socket.on('shopBuy', async (id) => {
+    const p = gameState.players[socket.id];
+    const item = SHOP_SKINS[id];
+    if (!p || !item || p.shopBusy) return;
+    if (p.ownedSkins.includes(id)) return socket.emit('actionError', 'Bạn đã có skin này rồi.');
+    if (p.merit < item.price) return socket.emit('actionError', `Không đủ phước đức (cần ${item.price.toLocaleString('vi-VN')}).`);
+    p.shopBusy = true;
+    p.merit -= item.price;
+    p.ownedSkins.push(id);
+    const prevSkin = p.skin;
+    p.skin = id;
+    const ok = await saveSkins(p);
+    p.shopBusy = false;
+    if (!ok) { // hoàn lại
+      p.merit += item.price; p.ownedSkins = p.ownedSkins.filter((k) => k !== id); p.skin = prevSkin;
+      return socket.emit('actionError', 'Không lưu được (đã chạy file supabase-add-shop.sql chưa?).');
+    }
+    dirtyPlayers.add(socket.id);
+    io.emit('systemNotice', `🏮 ${p.displayName} vừa sắm skin ${item.name}!`);
+    sendShopState(p);
+  });
+  socket.on('shopEquip', async (id) => {
+    const p = gameState.players[socket.id];
+    if (!p || p.shopBusy || (id && !p.ownedSkins.includes(id))) return;
+    p.skin = id || null;
+    await saveSkins(p);
+    sendShopState(p);
   });
 
   // 🪷 Ban phước / ⚡ Trừ phước — hạng 1: cả hai (thiền trượng), hạng 2: trừ, hạng 3: ban (pháp bảo)

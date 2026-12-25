@@ -162,12 +162,20 @@ const XMAS_MULT_MIN_BONUS = 100;  // quà nhân (x2/x3/x5) cho tối thiểu +10
 const WEEKEND_SWEEP_MULT = 3;     // thứ 7 & chủ nhật: x3 điểm quét lá (trừ Sư Trụ Trì)
 // 🏮 Cửa hàng skin (mua bằng phước đức, dùng vĩnh viễn)
 const SHOP_SKINS = {
-  ngoc: { name: '💚 Ngọc Bích Quang', price: 500000 },
-  kim: { name: '✨ Hoàng Kim Quang', price: 1000000 },
-  hong: { name: '🌸 Hồng Liên Tiên', price: 1500000 },
-  bang: { name: '❄️ Băng Tuyết Thần', price: 2000000 },
-  hoa: { name: '🔥 Hỏa Long Bào', price: 3000000 },
-  cauvong: { name: '🌈 Thất Sắc Cầu Vồng', price: 5000000 }
+  ngoc: { type: 'skin', name: '💚 Ngọc Bích Quang', price: 500000 },
+  kim: { type: 'skin', name: '✨ Hoàng Kim Hào Quang', price: 800000 },
+  hong: { type: 'skin', name: '🌸 Hồng Liên Tiên Y', price: 1000000 },
+  bang: { type: 'skin', name: '❄️ Băng Tuyết Thần Bào', price: 1500000 },
+  hoa: { type: 'skin', name: '🔥 Hỏa Long Bào', price: 2000000 },
+  loi: { type: 'skin', name: '⚡ Lôi Thần Giáp', price: 2500000 },
+  thuy: { type: 'skin', name: '🌊 Thủy Nguyệt Bào', price: 3000000 },
+  truc: { type: 'skin', name: '🎋 Trúc Lâm Thiền Y', price: 3500000 },
+  tinh: { type: 'skin', name: '🌌 Tinh Tú Dạ Không', price: 5000000 },
+  cauvong: { type: 'skin', name: '🌈 Thất Sắc Cầu Vồng', price: 8000000 },
+  quy: { type: 'mount', name: '🐢 Kim Quy', price: 4000000 },
+  lan: { type: 'mount', name: '🦁 Kỳ Lân', price: 6000000 },
+  phung: { type: 'mount', name: '🦚 Phượng Hoàng', price: 8000000 },
+  long: { type: 'mount', name: '🐉 Thần Long', price: 10000000 }
 };
 const BLESS_AMOUNT = 500;          // mỗi lần ban / trừ phước
 const BLESS_RANGE = 90;            // khoảng cách tối đa tới người được ban / trừ
@@ -411,6 +419,7 @@ function publicPlayer(p) {
     outfit: p.outfit,
     isAbbot: p.isAbbot,
     skin: p.skin || null,
+    mount: p.mount || null,
     merit: p.merit,
     sweeps: p.sweeps,
     x: p.x,
@@ -1581,6 +1590,7 @@ io.on('connection', (socket) => {
         xmasOpening: false,
         ownedSkins: String(dbUser.owned_skins || '').split(',').filter((k) => SHOP_SKINS[k]),
         skin: SHOP_SKINS[dbUser.skin] ? dbUser.skin : null,
+        mount: SHOP_SKINS[dbUser.mount] ? dbUser.mount : null,
         x: 320 + Math.random() * 450,
         y: 430 + Math.random() * 170,
         facing: 'right',
@@ -2209,12 +2219,12 @@ io.on('connection', (socket) => {
   // 🏮 Cửa hàng: mua & mặc skin
   async function saveSkins(p) {
     const { error } = await supabase.from('users')
-      .update({ owned_skins: p.ownedSkins.join(','), skin: p.skin }).eq('id', p.dbId);
+      .update({ owned_skins: p.ownedSkins.join(','), skin: p.skin, mount: p.mount }).eq('id', p.dbId);
     if (error) console.error('Lỗi lưu skin:', error.message);
     return !error;
   }
   function sendShopState(p) {
-    socket.emit('shopState', { owned: p.ownedSkins, skin: p.skin, merit: p.merit });
+    socket.emit('shopState', { owned: p.ownedSkins, skin: p.skin, mount: p.mount, merit: p.merit });
     scheduleWorldSync();
   }
   socket.on('shopBuy', async (id) => {
@@ -2226,22 +2236,25 @@ io.on('connection', (socket) => {
     p.shopBusy = true;
     p.merit -= item.price;
     p.ownedSkins.push(id);
-    const prevSkin = p.skin;
-    p.skin = id;
+    const slot = item.type === 'mount' ? 'mount' : 'skin';
+    const prevSkin = p[slot];
+    p[slot] = id;
     const ok = await saveSkins(p);
     p.shopBusy = false;
     if (!ok) { // hoàn lại
-      p.merit += item.price; p.ownedSkins = p.ownedSkins.filter((k) => k !== id); p.skin = prevSkin;
+      p.merit += item.price; p.ownedSkins = p.ownedSkins.filter((k) => k !== id); p[slot] = prevSkin;
       return socket.emit('actionError', 'Không lưu được (đã chạy file supabase-add-shop.sql chưa?).');
     }
     dirtyPlayers.add(socket.id);
     io.emit('systemNotice', `🏮 ${p.displayName} vừa sắm skin ${item.name}!`);
     sendShopState(p);
   });
-  socket.on('shopEquip', async (id) => {
+  socket.on('shopEquip', async (data) => {
     const p = gameState.players[socket.id];
-    if (!p || p.shopBusy || (id && !p.ownedSkins.includes(id))) return;
-    p.skin = id || null;
+    const id = data && data.id;
+    const slot = data && data.type === 'mount' ? 'mount' : 'skin';
+    if (!p || p.shopBusy || (id && (!p.ownedSkins.includes(id) || SHOP_SKINS[id].type !== slot))) return;
+    p[slot] = id || null;
     await saveSkins(p);
     sendShopState(p);
   });

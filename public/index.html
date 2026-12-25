@@ -348,14 +348,17 @@
 
   <!-- Modal Cửa Hàng Skin -->
   <div id="shopModal" class="hidden fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-    <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-5 max-w-lg w-full shadow-2xl space-y-3">
+    <div class="bg-gradient-to-b from-red-950 via-amber-950 to-black border-4 border-yellow-400 rounded-3xl p-5 max-w-3xl w-full shadow-2xl space-y-3">
       <div class="flex items-center justify-between border-b border-amber-700 pb-2">
-        <h3 class="text-lg font-black text-yellow-300">🏮 Cửa Hàng Pháp Y</h3>
+        <h3 class="text-lg font-black text-yellow-300">🏮 Cửa Hàng Pháp Y & Thú Cưỡi</h3>
         <button onclick="document.getElementById('shopModal').classList.add('hidden')" class="text-amber-300 hover:text-white font-bold">✖</button>
       </div>
       <div class="text-xs text-amber-200">Phước đức của bạn: <b id="shopMerit" class="text-yellow-300"></b> · Mua 1 lần, mặc vĩnh viễn. Hạng 1–3 vẫn giữ pháp bảo.</div>
-      <div id="shopList" class="grid grid-cols-2 gap-2 max-h-[60vh] overflow-y-auto"></div>
-      <button onclick="socket.emit('shopEquip', null)" class="w-full bg-black/60 border border-amber-600 text-amber-200 font-bold py-1.5 rounded-xl text-xs">👕 Mặc đồ mặc định theo hạng</button>
+      <div id="shopList" class="grid grid-cols-2 sm:grid-cols-4 gap-2 max-h-[60vh] overflow-y-auto"></div>
+      <div class="flex gap-2">
+        <button onclick="socket.emit('shopEquip',{type:'skin',id:null})" class="flex-1 bg-black/60 border border-amber-600 text-amber-200 font-bold py-1.5 rounded-xl text-xs">👕 Đồ mặc định theo hạng</button>
+        <button onclick="socket.emit('shopEquip',{type:'mount',id:null})" class="flex-1 bg-black/60 border border-amber-600 text-amber-200 font-bold py-1.5 rounded-xl text-xs">🚶 Xuống thú cưỡi</button>
+      </div>
     </div>
   </div>
 
@@ -376,7 +379,7 @@
   <script>
     const socket = io({ transports: ['websocket', 'polling'] });
     const canvas = document.getElementById('gameCanvas');
-    const ctx = canvas.getContext('2d');
+    let ctx = canvas.getContext('2d');
     const W = canvas.width, H = canvas.height;
 
     const WORLD = { minX: 150, maxX: 1050, minY: 340, maxY: 640 };
@@ -2246,69 +2249,209 @@
       ctx.restore();
     }
 
-    // ==================== 🏮 CỬA HÀNG SKIN ====================
+    // ==================== 🏮 CỬA HÀNG: PHÁP Y & THÚ CƯỠI ====================
+    // robe: màu áo · trim: viền/hoạ tiết · pat: hoạ tiết · fx: hiệu ứng · glow: màu hào quang
     const SKIN_STYLE = {
-      ngoc: { robe: '#047857', glow: '52, 211, 153', spark: '#6ee7b7' },
-      kim: { robe: '#ca8a04', glow: '250, 204, 21', spark: '#fef08a' },
-      hong: { robe: '#db2777', glow: '244, 114, 182', spark: '#fbcfe8' },
-      bang: { robe: '#0284c7', glow: '125, 211, 252', spark: '#ffffff' },
-      hoa: { robe: '#b91c1c', glow: '249, 115, 22', spark: '#fdba74', rise: true },
-      cauvong: { robe: null, glow: null, spark: null }
+      ngoc: { robe: '#047857', trim: '#6ee7b7', pat: 'dots', fx: 'orbit', glow: '52,211,153' },
+      kim: { robe: '#b45309', trim: '#fde047', pat: 'stripes', fx: 'halo', glow: '250,204,21' },
+      hong: { robe: '#be185d', trim: '#fbcfe8', pat: 'lotus', fx: 'petals', glow: '244,114,182' },
+      bang: { robe: '#0369a1', trim: '#e0f2fe', pat: 'snow', fx: 'snow', glow: '125,211,252' },
+      hoa: { robe: '#991b1b', trim: '#fb923c', pat: 'flames', fx: 'fire', glow: '249,115,22' },
+      loi: { robe: '#312e81', trim: '#a5b4fc', pat: 'zigzag', fx: 'lightning', glow: '129,140,248' },
+      thuy: { robe: '#155e75', trim: '#67e8f9', pat: 'waves', fx: 'bubbles', glow: '34,211,238' },
+      truc: { robe: '#3f6212', trim: '#bef264', pat: 'leaves', fx: 'leaves', glow: '163,230,53' },
+      tinh: { robe: '#1e1b4b', trim: '#fef9c3', pat: 'stars', fx: 'stars', glow: '167,139,250' },
+      cauvong: { robe: null, trim: '#ffffff', pat: 'stripes', fx: 'rainbow', glow: null }
     };
-    function openShop() {
-      const me = players[myId];
-      document.getElementById('shopMerit').textContent = me ? me.merit.toLocaleString('vi-VN') : 0;
-      document.getElementById('shopList').innerHTML = Object.entries(shopSkins).map(([id, s]) => {
-        const st = SKIN_STYLE[id] || {};
-        const owned = ownedSkins.includes(id), wearing = me && me.skin === id;
-        const bg = st.robe ? st.robe : 'linear-gradient(90deg,#ef4444,#f59e0b,#22c55e,#3b82f6,#a855f7)';
-        const btn = wearing ? '<span class="text-emerald-300 font-bold">✅ Đang mặc</span>'
-          : owned ? `<button onclick="socket.emit('shopEquip','${id}')" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-3 py-1">Mặc</button>`
-          : `<button onclick="if(confirm('Mua ${escapeHtml(s.name)} với ${s.price.toLocaleString('vi-VN')} phước đức?'))socket.emit('shopBuy','${id}')" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black rounded-lg px-3 py-1">Mua</button>`;
-        return `<div class="bg-black/50 border border-amber-700 rounded-xl p-2 text-center space-y-1 text-xs">
-          <div class="mx-auto w-10 h-10 rounded-full" style="background:${bg};box-shadow:0 0 14px 4px rgba(${st.glow || '255,255,255'},.8)"></div>
-          <div class="font-bold text-amber-100">${escapeHtml(s.name)}</div>
-          <div class="text-yellow-300">${s.price.toLocaleString('vi-VN')} phước</div>${btn}</div>`;
-      }).join('');
-      document.getElementById('shopModal').classList.remove('hidden');
-    }
-    socket.on('shopState', (st) => {
-      ownedSkins = st.owned || [];
-      const me = players[myId];
-      if (me) { me.skin = st.skin; me.merit = st.merit; updateTopHud(me); }
-      if (!document.getElementById('shopModal').classList.contains('hidden')) openShop();
-    });
     function skinColors(id, now) {
       const st = SKIN_STYLE[id];
-      if (st.robe) return st;
-      const h = (now / 15) % 360; // cầu vồng đổi màu liên tục
-      return { robe: `hsl(${h}, 80%, 45%)`, glow: null, glowCss: `hsla(${(h + 40) % 360}, 90%, 60%,`, spark: `hsl(${(h + 120) % 360}, 90%, 70%)` };
+      if (st.robe) return { ...st, glowCss: `rgba(${st.glow},` };
+      const h = (now / 15) % 360;
+      return { ...st, robe: `hsl(${h},80%,45%)`, glowCss: `hsla(${(h + 40) % 360},90%,60%,` };
     }
     function drawSkinAura(id, now) {
-      const s = skinColors(id, now);
-      const pulse = 0.55 + Math.sin(now / 300) * 0.2;
-      const g = ctx.createRadialGradient(0, 2, 8, 0, 2, 42);
-      g.addColorStop(0, s.glow ? `rgba(${s.glow}, ${pulse})` : `${s.glowCss} ${pulse})`);
-      g.addColorStop(1, s.glow ? `rgba(${s.glow}, 0)` : `${s.glowCss} 0)`);
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 2, 42, 0, Math.PI * 2); ctx.fill();
+      const s = skinColors(id, now), pulse = 0.5 + Math.sin(now / 300) * 0.2;
+      const g = ctx.createRadialGradient(0, 2, 8, 0, 2, 44);
+      g.addColorStop(0, `${s.glowCss}${pulse})`); g.addColorStop(1, `${s.glowCss}0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 2, 44, 0, Math.PI * 2); ctx.fill();
+      if (s.fx === 'halo' || s.fx === 'rainbow') { // hào quang xoay sau đầu
+        ctx.save(); ctx.translate(0, -10); ctx.rotate(now / 900);
+        for (let k = 0; k < 12; k++) {
+          ctx.strokeStyle = s.fx === 'rainbow' ? `hsl(${k * 30},90%,60%)` : '#fde047'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(19, 0); ctx.lineTo(29, 0); ctx.stroke(); ctx.rotate(Math.PI / 6);
+        }
+        ctx.restore();
+      }
+    }
+    function drawPattern(s) {
+      ctx.save(); ctx.beginPath(); ctx.arc(0, 12, 18, 0, Math.PI * 2); ctx.clip();
+      ctx.fillStyle = ctx.strokeStyle = s.trim; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.7;
+      const P = s.pat;
+      for (let i = -2; i <= 2; i++) for (let j = 0; j <= 3; j++) {
+        const x = i * 9 + (j % 2) * 4.5, y = -4 + j * 10;
+        ctx.beginPath();
+        if (P === 'dots') { ctx.arc(x, y, 1.8, 0, Math.PI * 2); ctx.fill(); }
+        else if (P === 'stripes' && j === 0) { ctx.moveTo(i * 8, -8); ctx.lineTo(i * 8, 32); ctx.stroke(); }
+        else if (P === 'lotus') { ctx.ellipse(x, y, 2, 4, 0.5, 0, Math.PI * 2); ctx.ellipse(x, y, 2, 4, -0.5, 0, Math.PI * 2); ctx.fill(); }
+        else if (P === 'snow') { for (let a = 0; a < 3; a++) { ctx.moveTo(x - Math.cos(a) * 3, y - Math.sin(a) * 3); ctx.lineTo(x + Math.cos(a) * 3, y + Math.sin(a) * 3); } ctx.stroke(); }
+        else if (P === 'flames' && j === 3) { ctx.moveTo(x - 4, 32); ctx.quadraticCurveTo(x, 14, x + 4, 32); ctx.fill(); }
+        else if (P === 'zigzag' && i === 0) { ctx.moveTo(-18, y); for (let k = -18; k <= 18; k += 6) ctx.lineTo(k, y + ((k / 6) % 2 ? 3 : -3)); ctx.stroke(); }
+        else if (P === 'waves' && i === 0) { ctx.moveTo(-18, y); for (let k = -18; k <= 18; k += 2) ctx.lineTo(k, y + Math.sin(k / 3) * 2); ctx.stroke(); }
+        else if (P === 'leaves') { ctx.ellipse(x, y, 4, 1.6, -0.7, 0, Math.PI * 2); ctx.fill(); }
+        else if (P === 'stars') { ctx.arc(x, y, (i + j) % 3 ? 0.9 : 1.6, 0, Math.PI * 2); ctx.fill(); }
+      }
+      ctx.restore();
+    }
+    function drawSkinFx(s, now) {
+      const N = 7;
+      for (let i = 0; i < N; i++) {
+        const t = ((now / 1400) + i / N) % 1, a = now / 700 + (i * Math.PI * 2) / N;
+        const sx = Math.sin(i * 2.3) * 22;
+        ctx.globalAlpha = 1;
+        switch (s.fx) {
+          case 'orbit': ctx.fillStyle = s.trim; ctx.beginPath(); ctx.arc(Math.cos(a) * 30, 2 + Math.sin(a) * 14, 2.4, 0, Math.PI * 2); ctx.fill(); break;
+          case 'fire': ctx.globalAlpha = 1 - t; ctx.fillStyle = t < 0.4 ? '#fde047' : '#f97316';
+            ctx.beginPath(); ctx.arc(sx * 0.8, 30 - t * 75, 4 * (1 - t) + 1, 0, Math.PI * 2); ctx.fill(); break;
+          case 'snow': ctx.globalAlpha = 1 - t; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx + Math.sin(now / 400 + i) * 4, -45 + t * 85, 2, 0, Math.PI * 2); ctx.fill(); break;
+          case 'petals': ctx.globalAlpha = 1 - t; ctx.fillStyle = i % 2 ? '#f9a8d4' : '#fbcfe8';
+            ctx.beginPath(); ctx.ellipse(sx + Math.sin(now / 300 + i) * 8, -45 + t * 85, 3.5, 2, now / 250 + i, 0, Math.PI * 2); ctx.fill(); break;
+          case 'bubbles': ctx.globalAlpha = 1 - t; ctx.strokeStyle = '#a5f3fc'; ctx.lineWidth = 1.2;
+            ctx.beginPath(); ctx.arc(sx, 30 - t * 70, 2 + t * 3, 0, Math.PI * 2); ctx.stroke(); break;
+          case 'leaves': ctx.fillStyle = i % 2 ? '#84cc16' : '#bef264';
+            ctx.beginPath(); ctx.ellipse(Math.cos(a) * (24 + t * 10), Math.sin(a) * 18 - t * 20, 4, 1.8, a, 0, Math.PI * 2); ctx.fill(); break;
+          case 'stars': { ctx.globalAlpha = Math.abs(Math.sin(now / 200 + i * 1.7)); ctx.fillStyle = '#fef9c3';
+            const x = Math.cos(i * 2.4) * 32, y = Math.sin(i * 2.4) * 30 - 6, r = 4;
+            ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + 1, y - 1); ctx.lineTo(x + r, y); ctx.lineTo(x + 1, y + 1); ctx.lineTo(x, y + r); ctx.lineTo(x - 1, y + 1); ctx.lineTo(x - r, y); ctx.lineTo(x - 1, y - 1); ctx.fill(); break; }
+          case 'lightning': if (i < 2 && Math.sin(now / 90 + i * 3) > 0.6) {
+              ctx.strokeStyle = '#c7d2fe'; ctx.lineWidth = 2; ctx.beginPath();
+              let x = (i ? 1 : -1) * 28, y = -30; ctx.moveTo(x, y);
+              for (let k = 0; k < 5; k++) { x += (Math.random() - 0.5) * 10; y += 12; ctx.lineTo(x, y); }
+              ctx.stroke(); } break;
+          case 'halo': ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(Math.cos(a) * 26, 4 + Math.sin(a) * 10, 1.8, 0, Math.PI * 2); ctx.fill(); break;
+          case 'rainbow': ctx.fillStyle = `hsl(${(i * 51 + now / 5) % 360},90%,65%)`; ctx.beginPath(); ctx.arc(Math.cos(a) * 30, 2 + Math.sin(a) * 14, 2.6, 0, Math.PI * 2); ctx.fill(); break;
+        }
+      }
+      ctx.globalAlpha = 1;
     }
     function drawSkinRobe(p, now) {
       const s = skinColors(p.skin, now);
       ctx.fillStyle = s.robe; ctx.beginPath(); ctx.arc(0, 12, 19, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(0, 12, 18, 0, Math.PI * 2); ctx.stroke();
+      drawPattern(s);
+      ctx.strokeStyle = s.trim; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(0, 12, 18.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#fde047'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(-12, -2); ctx.lineTo(10, 28); ctx.stroke();
       ctx.fillStyle = '#fef08a'; ctx.beginPath(); ctx.arc(0, -10, 15.5, 0, Math.PI * 2); ctx.fill();
-      // Đốm sáng bay quanh người
-      ctx.fillStyle = s.spark;
-      for (let i = 0; i < 6; i++) {
-        let x, y;
-        if (SKIN_STYLE[p.skin].rise) { const t = ((now / 900) + i / 6) % 1; x = Math.sin(i * 2.1 + now / 300) * 18; y = 28 - t * 70; ctx.globalAlpha = 1 - t; }
-        else { const a = now / 700 + (i * Math.PI) / 3; x = Math.cos(a) * 30; y = 2 + Math.sin(a) * 14; ctx.globalAlpha = 0.6 + Math.sin(now / 150 + i) * 0.4; }
-        ctx.beginPath(); ctx.arc(x, y, 2.4, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
+      drawSkinFx(s, now);
     }
+
+    // 🐉 Thú cưỡi: vẽ dưới chân nhân vật (gốc toạ độ = chân người, hướng sang phải)
+    function drawMount(id, now) {
+      const bob = Math.sin(now / 250) * 2, leg = Math.sin(now / 120) * 4;
+      ctx.save(); ctx.translate(0, 22 + bob);
+      const glow = { long: '74,222,128', lan: '248,113,113', quy: '45,212,191', phung: '251,146,60' }[id];
+      const g = ctx.createRadialGradient(0, 8, 4, 0, 8, 50);
+      g.addColorStop(0, `rgba(${glow},.45)`); g.addColorStop(1, `rgba(${glow},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 10, 55, 22, 0, 0, Math.PI * 2); ctx.fill();
+      if (id === 'long') {
+        // Mây dưới thân rồng
+        ctx.fillStyle = 'rgba(255,255,255,.85)';
+        [[-30, 22, 9], [-12, 24, 11], [8, 23, 10], [26, 22, 8]].forEach(([x, y, r]) => { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); });
+        // Thân rồng uốn lượn (đuôi → đầu)
+        for (let k = 0; k <= 14; k++) {
+          const x = -50 + k * 6, y = Math.sin(now / 200 - k * 0.6) * 6 + 6, r = 5 + Math.sin((k / 14) * Math.PI) * 4;
+          ctx.fillStyle = k % 2 ? '#15803d' : '#16a34a'; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(x - 2, y - r); ctx.lineTo(x, y - r - 4); ctx.lineTo(x + 2, y - r); ctx.fill();
+        }
+        const hy = Math.sin(now / 200 - 9) * 6;
+        ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.ellipse(42, hy - 2, 11, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(38, hy - 9); ctx.lineTo(32, hy - 20); ctx.lineTo(41, hy - 10); ctx.fill();
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(45, hy - 4, 1.8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#fde047'; ctx.lineWidth = 1.2; ctx.beginPath();
+        ctx.moveTo(52, hy); ctx.quadraticCurveTo(62, hy - 6 + leg, 68, hy + 2); ctx.moveTo(52, hy + 2); ctx.quadraticCurveTo(60, hy + 8 - leg, 66, hy + 6); ctx.stroke();
+        ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.arc(60, hy - 14, 4 + Math.sin(now / 150), 0, Math.PI * 2); ctx.fill(); // ngọc rồng
+      } else if (id === 'lan') {
+        ctx.strokeStyle = '#b91c1c'; ctx.lineWidth = 5;
+        [[-18, leg], [-8, -leg], [10, leg], [20, -leg]].forEach(([x, d]) => { ctx.beginPath(); ctx.moveTo(x, 8); ctx.lineTo(x + d, 26); ctx.stroke(); });
+        ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.ellipse(0, 6, 28, 12, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#facc15'; for (let k = -20; k <= 20; k += 8) { ctx.beginPath(); ctx.arc(k, 2, 2.5, 0, Math.PI * 2); ctx.fill(); }
+        ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-26, 2); ctx.quadraticCurveTo(-40, -8 + leg, -36, -18); ctx.stroke(); // đuôi
+        ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(30, -6, 14, 0, Math.PI * 2); ctx.fill(); // bờm
+        ctx.fillStyle = '#dc2626'; ctx.beginPath(); ctx.arc(33, -6, 10, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(37, -9, 3, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(38, -9, 1.5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.moveTo(30, -15); ctx.lineTo(34, -30); ctx.lineTo(36, -15); ctx.fill(); // sừng
+        ctx.fillStyle = '#fff'; ctx.fillRect(36, -2, 8, 3);
+      } else if (id === 'quy') {
+        ctx.fillStyle = '#65a30d';
+        [[-20, 12, leg], [18, 12, -leg]].forEach(([x, y, d]) => { ctx.beginPath(); ctx.ellipse(x + d, y + 6, 7, 4, 0, 0, Math.PI * 2); ctx.fill(); });
+        ctx.beginPath(); ctx.ellipse(34, 2 + bob, 8, 6, 0, 0, Math.PI * 2); ctx.fill(); // đầu
+        ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(37, 0 + bob, 1.4, 0, Math.PI * 2); ctx.fill();
+        const sg = ctx.createLinearGradient(0, -14, 0, 16); sg.addColorStop(0, '#facc15'); sg.addColorStop(1, '#0f766e');
+        ctx.fillStyle = sg; ctx.beginPath(); ctx.ellipse(0, 6, 28, 16, 0, Math.PI, 0); ctx.lineTo(28, 10); ctx.lineTo(-28, 10); ctx.fill();
+        ctx.strokeStyle = '#854d0e'; ctx.lineWidth = 1.3;
+        for (let k = -16; k <= 16; k += 11) { ctx.beginPath(); for (let a = 0; a < 6; a++) ctx.lineTo(k + Math.cos(a * 1.047) * 5.5, -1 + Math.sin(a * 1.047) * 5.5); ctx.closePath(); ctx.stroke(); }
+      } else if (id === 'phung') {
+        // Đuôi lông vũ dài nhiều màu
+        ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7'].forEach((c, k) => {
+          ctx.strokeStyle = c; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-16, 4);
+          ctx.quadraticCurveTo(-40, 4 + k * 5 + leg, -62, -6 + k * 7 + Math.sin(now / 200 + k) * 4); ctx.stroke();
+          ctx.fillStyle = c; ctx.beginPath(); ctx.arc(-62, -6 + k * 7 + Math.sin(now / 200 + k) * 4, 3, 0, Math.PI * 2); ctx.fill();
+        });
+        const flap = Math.sin(now / 130) * 14;
+        ctx.fillStyle = '#fb923c'; ctx.beginPath(); ctx.moveTo(-8, 0); ctx.quadraticCurveTo(-10, -20 - flap, 14, -24 - flap); ctx.quadraticCurveTo(6, -6, 4, 0); ctx.fill();
+        ctx.fillStyle = '#ea580c'; ctx.beginPath(); ctx.ellipse(0, 6, 22, 10, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#f97316'; ctx.beginPath(); ctx.ellipse(24, -8, 6, 11, 0.4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(28, -18, 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#facc15'; ctx.beginPath(); ctx.moveTo(33, -18); ctx.lineTo(41, -15); ctx.lineTo(33, -14); ctx.fill();
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(26, -23); ctx.lineTo(22, -33); ctx.moveTo(28, -24); ctx.lineTo(28, -34); ctx.stroke();
+        ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(30, -19, 1.3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function openShop() {
+      const me = players[myId];
+      document.getElementById('shopMerit').textContent = me ? me.merit.toLocaleString('vi-VN') : 0;
+      const card = ([id, s]) => {
+        const owned = ownedSkins.includes(id), wearing = me && (me.skin === id || me.mount === id);
+        const btn = wearing ? '<span class="text-emerald-300 font-bold">✅ Đang dùng</span>'
+          : owned ? `<button onclick="socket.emit('shopEquip',{type:'${s.type}',id:'${id}'})" class="bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-lg px-3 py-1">Dùng</button>`
+          : `<button onclick="if(confirm('Mua ${escapeHtml(s.name)} với ${s.price.toLocaleString('vi-VN')} phước đức?'))socket.emit('shopBuy','${id}')" class="bg-yellow-500 hover:bg-yellow-400 text-amber-950 font-black rounded-lg px-3 py-1">Mua</button>`;
+        return `<div class="bg-black/50 border border-amber-700 rounded-xl p-2 text-center space-y-1 text-xs">
+          <canvas class="shop-prev mx-auto" data-id="${id}" data-type="${s.type}" width="130" height="110"></canvas>
+          <div class="font-bold text-amber-100">${escapeHtml(s.name)}</div>
+          <div class="text-yellow-300">${s.price.toLocaleString('vi-VN')} phước</div>${btn}</div>`;
+      };
+      const items = Object.entries(shopSkins);
+      document.getElementById('shopList').innerHTML =
+        '<div class="col-span-full font-black text-yellow-300">👘 Pháp Y</div>' + items.filter(([, s]) => s.type === 'skin').map(card).join('') +
+        '<div class="col-span-full font-black text-yellow-300 pt-2">🐉 Thú Cưỡi</div>' + items.filter(([, s]) => s.type === 'mount').map(card).join('');
+      const modal = document.getElementById('shopModal');
+      const wasHidden = modal.classList.contains('hidden');
+      modal.classList.remove('hidden');
+      if (wasHidden) requestAnimationFrame(shopPreviewLoop);
+    }
+    // Xem trước động: vẽ lại nhân vật mẫu bằng chính hàm drawPlayer trên canvas nhỏ
+    function shopPreviewLoop(now) {
+      if (document.getElementById('shopModal').classList.contains('hidden')) return;
+      const main = ctx;
+      document.querySelectorAll('.shop-prev').forEach((cv) => {
+        ctx = cv.getContext('2d');
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        const isMount = cv.dataset.type === 'mount';
+        drawPlayer({ preview: true, rx: 65, ry: isMount ? 52 : 62, facing: 'right', outfit: 'saffron',
+          skin: isMount ? null : cv.dataset.id, mount: isMount ? cv.dataset.id : null }, now);
+      });
+      ctx = main;
+      requestAnimationFrame(shopPreviewLoop);
+    }
+    socket.on('shopState', (st) => {
+      ownedSkins = st.owned || [];
+      const me = players[myId];
+      if (me) { me.skin = st.skin; me.mount = st.mount; me.merit = st.merit; updateTopHud(me); }
+      if (!document.getElementById('shopModal').classList.contains('hidden')) openShop();
+    });
 
     function drawPlayer(p, now) {
       if (p.inToilet) return;
@@ -2316,6 +2459,10 @@
 
       ctx.save();
       ctx.translate(p.rx, p.ry);
+      if (p.mount && !p.inToilet) {
+        if (p.facing === 'left') { ctx.scale(-1, 1); drawMount(p.mount, now); ctx.scale(-1, 1); } else drawMount(p.mount, now);
+        ctx.translate(0, -14 + Math.sin(now / 250) * 2); // ngồi trên lưng thú
+      }
       const hasSkin = p.skin && SKIN_STYLE[p.skin];
       if (hasSkin) drawSkinAura(p.skin, now);
 
@@ -2422,8 +2569,8 @@
         ctx.stroke();
       }
 
-      outlinedText(ctx, p.displayName || p.username, 0, -56, '#ffffff', 'bold 12px sans-serif');
-      outlinedText(ctx, `${p.title} • ${p.merit}đ`, 0, -41, p.isAbbot ? '#fde047' : '#fbbf24', 'bold 11px sans-serif');
+      if (!p.preview) outlinedText(ctx, p.displayName || p.username, 0, -56, '#ffffff', 'bold 12px sans-serif');
+      if (!p.preview) outlinedText(ctx, `${p.title} • ${p.merit}đ`, 0, -41, p.isAbbot ? '#fde047' : '#fbbf24', 'bold 11px sans-serif');
 
       if (praying && p.prayWish) {
         ctx.font = 'italic 11px sans-serif';
